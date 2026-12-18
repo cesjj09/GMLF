@@ -19,6 +19,7 @@ const ERRORES: Record<string, [number, string]> = {
   captcha_fallido: [403, 'No pudimos verificar que eres una persona. Inténtalo de nuevo.'],
   no_disponible: [409, 'Este boleto ya no está disponible. Elige otro.'],
   limite_solicitudes: [429, 'Ya tienes 5 solicitudes en revisión con este teléfono. Espera a que tu vendedor las revise.'],
+  origen: [403, 'Este sitio no está autorizado para enviar solicitudes. Avisa al administrador.'],
   captcha_no_configurado: [500, 'El servicio no está configurado todavía. Avisa al administrador.'],
   error: [500, 'No se pudo enviar la solicitud. Inténtalo de nuevo en unos minutos.'],
 };
@@ -34,14 +35,14 @@ Deno.serve(async (req) => {
   };
   const responder = (cuerpo: unknown, status = 200) =>
     new Response(JSON.stringify(cuerpo), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
-  const fallo = (clave: string) => {
+  const fallo = (clave: string, detalle?: unknown) => {
     const [status, mensaje] = ERRORES[clave] ?? ERRORES.error;
-    return responder({ ok: false, error: clave, mensaje }, status);
+    return responder({ ok: false, error: clave, mensaje, detalle }, status);
   };
 
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   if (req.method !== 'POST') return responder({ ok: false, error: 'metodo' }, 405);
-  if (origen && !permitido) return responder({ ok: false, error: 'origen' }, 403);
+  if (origen && !permitido) { console.error('origen no permitido:', origen); return fallo('origen'); }
 
   let cuerpo: Record<string, unknown>;
   try {
@@ -71,8 +72,9 @@ Deno.serve(async (req) => {
     if (ip) form.set('remoteip', ip);
     const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
     const v = await r.json();
-    if (!v.success) return fallo('captcha_fallido');
-  } catch {
+    if (!v.success) { console.error('turnstile rechazado:', JSON.stringify(v['error-codes'] ?? [])); return fallo('captcha_fallido', v['error-codes'] ?? []); }
+  } catch (e) {
+    console.error('turnstile no respondió:', String(e));
     return fallo('error');
   }
 
@@ -81,6 +83,7 @@ Deno.serve(async (req) => {
   });
   const { data, error } = await supabase.rpc('solicitar_boleto', { p_numero: numero, p_cliente: cliente, p_telefono: telefono });
   if (error) {
+    console.error('rpc solicitar_boleto:', error.message);
     const clave = Object.keys(ERRORES).find((k) => error.message?.includes(k)) ?? 'error';
     return fallo(clave);
   }
