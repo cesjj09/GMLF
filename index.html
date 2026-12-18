@@ -17,7 +17,7 @@
       <nav class="nav" aria-label="Principal">
         <a href="#inicio" aria-current="page">Inicio</a>
         <a href="#boletos">Boletos</a>
-        <a href="admin.html">Administrador</a>
+        <a href="admin.html">Acceso</a>
       </nav>
     </div>
   </header>
@@ -46,6 +46,7 @@
             <div class="barra" role="img" aria-label="Avance de ventas"><i class="b-vendido" id="barra-vend" style="width:0"></i><i class="b-disp" id="barra-disp" style="width:0"></i></div>
             <div class="talon-stats">
               <div><b id="s-disp" data-valor="0">0</b><span><i class="punto punto-disp"></i>Disponibles</span></div>
+              <div><b id="s-rev" data-valor="0">0</b><span><i class="punto punto-rev"></i>En revisión</span></div>
               <div><b id="s-vend" data-valor="0">0</b><span><i class="punto punto-vend"></i>Vendidos</span></div>
               <div><b id="s-na" data-valor="0">0</b><span><i class="punto punto-na"></i>Sin asignar</span></div>
             </div>
@@ -77,6 +78,7 @@
 
         <ul class="leyenda" aria-label="Leyenda">
           <li><i class="punto punto-disp"></i>Disponible</li>
+          <li><i class="punto punto-rev"></i>En revisión</li>
           <li><i class="punto punto-vend"></i>Vendido (tachado)</li>
           <li><i class="punto punto-na"></i>No asignado</li>
         </ul>
@@ -103,8 +105,36 @@
       <span class="estado-chip" id="mb-estado"></span>
       <p class="nota" id="mb-vendedor"></p>
       <p class="nota" id="mb-ayuda"></p>
-      <div class="modal-actions"><button class="btn btn-red" value="cerrar">Cerrar</button></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" value="cerrar">Cerrar</button>
+        <button class="btn btn-red" type="button" id="mb-solicitar" hidden>Quiero este boleto</button>
+      </div>
     </form>
+  </dialog>
+
+  <dialog class="modal modal-lg" id="modal-solicitud" aria-labelledby="ms-titulo">
+    <form class="modal-body" id="form-solicitud" novalidate>
+      <h2 id="ms-titulo">Solicitar boleto</h2>
+      <div class="num-grande" id="ms-num">0</div>
+      <p class="nota">Déjanos tus datos. Tu vendedor revisará la solicitud y te contactará para coordinar el pago. Solo tu vendedor y el administrador verán tus datos.</p>
+      <div class="campo"><label for="ms-nombre">Tu nombre completo</label>
+        <input id="ms-nombre" name="nombre" type="text" maxlength="80" autocomplete="name" required></div>
+      <div class="campo"><label for="ms-tel">Tu teléfono</label>
+        <input id="ms-tel" name="tel" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="Ej. 9999-9999" required></div>
+      <div class="captcha" id="ms-captcha"></div>
+      <p class="err" id="ms-error" role="alert"></p>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" type="button" id="ms-cancelar">Cancelar</button>
+        <button class="btn btn-red" type="submit" id="ms-enviar">Enviar solicitud</button>
+      </div>
+    </form>
+    <div class="modal-body exito" id="ms-listo" hidden>
+      <h2>Solicitud enviada</h2>
+      <div class="num-grande" id="ml-num">0</div>
+      <p id="ml-texto"></p>
+      <p class="nota">El boleto queda <b>En revisión</b> hasta que tu vendedor lo confirme.</p>
+      <div class="modal-actions"><button class="btn btn-red" type="button" id="ml-cerrar">Listo</button></div>
+    </div>
   </dialog>
 
   <script type="module" src="js/public.js"></script>

@@ -1,8 +1,8 @@
-import { supabase } from './supabase.js';
-import { EVENTO } from './config.js';
-import { $, h, contar, dinero } from './ui.js';
+import { supabasePublic as supabase } from './supabase.js';
+import { EVENTO, TURNSTILE_SITE_KEY, FUNCION_SOLICITAR, SUPABASE_PUBLISHABLE_KEY } from './config.js';
+import { $, h, contar, dinero, pideConfirmacion, claseEstado } from './ui.js';
 
-const ESTADOS = ['Todos', 'Disponible', 'Vendido', 'No asignado'];
+const ESTADOS = ['Todos', 'Disponible', 'En revisión', 'Vendido', 'No asignado'];
 const estado = { boletos: [], vendedores: new Map(), filtro: 'Todos', vendedor: '', buscar: '' };
 
 $('#d-fecha').textContent = EVENTO.fecha;
@@ -30,8 +30,8 @@ async function cargar() {
 }
 
 function conteos() {
-  const c = { Disponible: 0, Vendido: 0, 'No asignado': 0 };
-  for (const t of estado.boletos) c[t.disponibilidad]++;
+  const c = { Disponible: 0, 'En revisión': 0, Vendido: 0, 'No asignado': 0 };
+  for (const t of estado.boletos) c[t.disponibilidad] = (c[t.disponibilidad] ?? 0) + 1;
   return c;
 }
 
@@ -41,10 +41,11 @@ function pintarResumen() {
   const total = estado.boletos.length || EVENTO.totalBoletos;
   contar($('#n-disp'), c.Disponible);
   contar($('#s-disp'), c.Disponible);
+  contar($('#s-rev'), c['En revisión']);
   contar($('#s-vend'), c.Vendido);
   contar($('#s-na'), c['No asignado']);
   $('#n-total').textContent = `de ${total}`;
-  $('#barra-vend').style.width = `${(c.Vendido / total) * 100}%`;
+  $('#barra-vend').style.width = `${((c.Vendido + c['En revisión']) / total) * 100}%`;
   $('#barra-disp').style.width = `${(c.Disponible / total) * 100}%`;
 
   const caja = $('#chips');
@@ -111,21 +112,124 @@ function pintarGrid() {
 function pintar() { pintarResumen(); pintarSegmentos(); pintarGrid(); }
 
 /* ── Detalle de un boleto ── */
+let boletoActual = null;
+
 function abrir(t) {
+  boletoActual = t;
   const v = estado.vendedores.get(t.vendedor_id);
   $('#mb-titulo').textContent = 'Boleto';
   $('#mb-num').textContent = t.nombre;
   const chip = $('#mb-estado');
   chip.textContent = t.disponibilidad;
-  chip.className = `estado-chip estado-${t.disponibilidad}`;
+  chip.className = `estado-chip ${claseEstado(t.disponibilidad)}`;
   $('#mb-vendedor').textContent = v ? `Vendedor: ${v.vendedor} (${v.abreviatura})` : 'Todavía no tiene vendedor asignado.';
   $('#mb-ayuda').textContent = {
-    Disponible: `Está libre. Para comprarlo (${dinero(EVENTO.precio)}), contacta a tu vendedor.`,
+    Disponible: `Está libre y cuesta ${dinero(EVENTO.precio)}. Puedes solicitarlo y tu vendedor te contactará.`,
+    'En revisión': 'Alguien ya lo solicitó y su vendedor lo está revisando. Si no se confirma, volverá a estar disponible.',
     Vendido: 'Este número ya fue vendido.',
     'No asignado': 'Este número aún no se ha entregado a ningún vendedor.',
   }[t.disponibilidad];
+  $('#mb-solicitar').hidden = t.disponibilidad !== 'Disponible';
   $('#modal-boleto').showModal();
 }
+
+/* ── Solicitud de un boleto ── */
+const dlgSol = $('#modal-solicitud');
+const formSol = $('#form-solicitud');
+let widgetId = null;
+let tokenCaptcha = '';
+
+function cargarTurnstile() {
+  if (window.turnstile) return Promise.resolve();
+  return new Promise((ok, mal) => {
+    const s = h('script', { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: true, defer: true });
+    s.onload = ok; s.onerror = () => mal(new Error('captcha'));
+    document.head.append(s);
+  });
+}
+
+async function prepararCaptcha() {
+  tokenCaptcha = '';
+  const caja = $('#ms-captcha');
+  caja.replaceChildren();
+  widgetId = null;
+  try {
+    await cargarTurnstile();
+    widgetId = window.turnstile.render(caja, {
+      sitekey: TURNSTILE_SITE_KEY, language: 'es', theme: 'dark',
+      callback: (t) => { tokenCaptcha = t; },
+      'expired-callback': () => { tokenCaptcha = ''; },
+      'error-callback': () => { tokenCaptcha = ''; },
+    });
+  } catch {
+    $('#ms-error').textContent = 'No se pudo cargar la verificación de seguridad. Revisa tu conexión y vuelve a intentarlo.';
+  }
+}
+
+function reiniciarCaptcha() {
+  tokenCaptcha = '';
+  if (widgetId != null && window.turnstile) window.turnstile.reset(widgetId);
+}
+
+$('#mb-solicitar').addEventListener('click', () => {
+  if (!boletoActual) return;
+  $('#modal-boleto').close();
+  formSol.hidden = false; $('#ms-listo').hidden = true;
+  formSol.reset(); $('#ms-error').textContent = '';
+  $('#ms-num').textContent = boletoActual.nombre;
+  dlgSol.showModal();
+  $('#ms-nombre').focus();
+  prepararCaptcha();
+});
+$('#ms-cancelar').addEventListener('click', () => dlgSol.close());
+$('#ml-cerrar').addEventListener('click', () => dlgSol.close());
+
+formSol.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('#ms-error');
+  err.textContent = '';
+  const nombre = $('#ms-nombre').value.trim();
+  const tel = $('#ms-tel').value.trim();
+  if (nombre.length < 2) { err.textContent = 'Escribe tu nombre completo.'; $('#ms-nombre').focus(); return; }
+  if (!/^[0-9+\-\s()]{7,20}$/.test(tel)) { err.textContent = 'Escribe un teléfono válido: solo números, espacios, + y guiones.'; $('#ms-tel').focus(); return; }
+  if (!tokenCaptcha) { err.textContent = 'Completa la verificación de seguridad antes de enviar.'; return; }
+
+  const t = boletoActual;
+  const ok = await pideConfirmacion({
+    titulo: 'Confirmar solicitud',
+    mensaje: `Vas a solicitar el boleto ${t.nombre} a nombre de ${nombre} (teléfono ${tel}). Tu vendedor lo revisará y te contactará. ¿Enviar la solicitud?`,
+    confirmar: 'Sí, enviar solicitud',
+  });
+  if (!ok) return;
+
+  const boton = $('#ms-enviar');
+  boton.disabled = true; boton.textContent = 'Enviando…';
+  try {
+    const r = await fetch(FUNCION_SOLICITAR, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY },
+      body: JSON.stringify({ numero: t.nombre, cliente: nombre, telefono: tel, token: tokenCaptcha }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      err.textContent = d.mensaje || 'No se pudo enviar la solicitud. Inténtalo de nuevo en unos minutos.';
+      reiniciarCaptcha();
+      if (d.error === 'no_disponible') cargar();
+      return;
+    }
+    $('#ml-num').textContent = t.nombre;
+    $('#ml-texto').textContent = d.vendedor
+      ? `Tu vendedor, ${d.vendedor} (${d.abreviatura}), revisará tu solicitud y te contactará al ${tel}.`
+      : `Tu vendedor revisará tu solicitud y te contactará al ${tel}.`;
+    formSol.hidden = true; $('#ms-listo').hidden = false;
+    cargar();
+  } catch {
+    err.textContent = 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
+    reiniciarCaptcha();
+  } finally {
+    boton.disabled = false; boton.textContent = 'Enviar solicitud';
+  }
+});
 
 /* ── Eventos ── */
 $('#f-vendedor').addEventListener('change', (e) => { estado.vendedor = e.target.value; pintarGrid(); });
@@ -138,11 +242,13 @@ $('#btn-azar').addEventListener('click', () => {
   abrir(libres[Math.floor(Math.random() * libres.length)]);
 });
 function abrirSinDisponibles() {
+  boletoActual = null;
   $('#mb-titulo').textContent = 'Sin boletos libres';
   $('#mb-num').textContent = '—';
-  const chip = $('#mb-estado'); chip.textContent = 'Agotado'; chip.className = 'estado-chip estado-Vendido';
+  const chip = $('#mb-estado'); chip.textContent = 'Agotado'; chip.className = `estado-chip ${claseEstado('Vendido')}`;
   $('#mb-vendedor').textContent = '';
   $('#mb-ayuda').textContent = 'Por ahora no quedan boletos disponibles. Vuelve a revisar más tarde.';
+  $('#mb-solicitar').hidden = true;
   $('#modal-boleto').showModal();
 }
 
@@ -156,4 +262,4 @@ const obs = new IntersectionObserver((es) => {
 ['inicio', 'boletos'].forEach((id) => obs.observe(document.getElementById(id)));
 
 cargar();
-setInterval(() => { if (!document.hidden) cargar(); }, 60_000);
+setInterval(() => { if (!document.hidden && !dlgSol.open) cargar(); }, 60_000);

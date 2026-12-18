@@ -23,6 +23,9 @@ export function h(tag, attrs = {}, ...kids) {
   return e;
 }
 
+// 'En revisión' -> 'estado-En-revision' (sin espacios ni tildes, para usarlo como clase CSS)
+export const claseEstado = (e) => 'estado-' + String(e).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-');
+
 export const dinero = (n) => `${EVENTO.moneda} ${Number(n).toLocaleString('es-HN')}`;
 
 const reducirMovimiento = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;

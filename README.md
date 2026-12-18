@@ -3,8 +3,9 @@
 Web para llevar el registro de una rifa (**Rifa de Televisor**, 6 de enero de 2027, Comayagua, L 100 por boleto).
 La venta de cada boleto se hace de forma privada: la web solo guarda el registro de su disponibilidad.
 
-- **Público:** ve cuántos boletos siguen disponibles, filtra por estado o vendedor y busca un número.
-- **Administrador:** inicia sesión y gestiona boletos y vendedores (CRUD completo).
+- **Público:** ve cuántos boletos siguen disponibles, filtra por estado o vendedor, busca un número y puede **solicitar** un boleto disponible (queda *En revisión*).
+- **Vendedor:** inicia sesión, ve solo los boletos de su rango y **confirma y cierra** o **rechaza** las solicitudes.
+- **Administrador:** gestiona boletos y vendedores (CRUD completo) y también puede revisar cualquier solicitud.
 
 ## Tecnología
 
@@ -12,6 +13,7 @@ La venta de cada boleto se hace de forma privada: la web solo guarda el registro
 |---|---|---|
 | Web | HTML + CSS + JavaScript (módulos ES), sin compilar | Funciona tal cual en GitHub Pages |
 | Datos y login | [Supabase](https://supabase.com) (PostgreSQL + Auth + RLS) | Base de datos real, contraseñas cifradas y permisos por fila |
+| Solicitudes públicas | Supabase Edge Function + Cloudflare Turnstile (captcha) | El público escribe solo a través de una función que verifica el captcha |
 | Tipografías | Big Shoulders Display y Barlow, alojadas en `assets/fonts` (licencia OFL) | Sin depender de servicios externos |
 
 ## Estructura
@@ -23,7 +25,9 @@ css/styles.css    Estilos (negro, blanco, rojo y azul eléctrico)
 js/config.js      URL del proyecto, clave pública y datos del evento
 js/public.js      Lógica de la página pública
 js/admin.js       Lógica del panel (login, boletos, vendedores)
-supabase/schema.sql   Esquema, reglas, seguridad (RLS) y datos de prueba
+supabase/schema.sql   Esquema inicial, reglas, seguridad (RLS) y datos de prueba
+supabase/002_solicitudes.sql   Estado «En revisión», acceso de vendedores y función de solicitud
+supabase/functions/solicitar-boleto/   Edge Function que verifica el captcha
 assets/           Logo, favicon y tipografías
 ```
 
@@ -37,13 +41,28 @@ Reglas que aplica la propia base de datos (no solo la web):
 - Cada vendedor tiene un rango de mínimo 10 boletos y los rangos no se pueden cruzar.
 - Al crear o ampliar un rango, esos boletos pasan a **Disponible**. Al reducirlo o borrar al vendedor, vuelven a **No asignado**.
 - No se puede quitar un rango que tenga boletos vendidos ni borrar un vendedor con ventas.
-- El **pago** (Efectivo, Pendiente, Transferencia) y los datos del cliente solo existen en boletos **Vendido**.
+- El **pago** (Efectivo, Pendiente, Transferencia) solo existe en boletos **Vendido**. Los datos del cliente solo existen en boletos **En revisión** o **Vendido**.
+- No se puede quitar un rango con boletos *En revisión* ni borrar un vendedor que los tenga.
+
+## Estados de un boleto
+
+| Estado | Significado |
+|---|---|
+| No asignado | Todavía no pertenece a ningún vendedor |
+| Disponible | Tiene vendedor y se puede solicitar |
+| En revisión | Alguien lo solicitó; su vendedor debe confirmarlo o rechazarlo. No vence solo |
+| Vendido | Venta cerrada, con forma de pago |
+
+**Flujo:** visitante solicita (nombre y teléfono + captcha + ventana de confirmar) → *En revisión* → el vendedor contacta y cobra → **Confirmar y cerrar venta** (*Vendido*) o **Rechazar** (vuelve a *Disponible* y se borran los datos del cliente). Cada cambio en el panel pide confirmación antes de guardarse.
 
 ## Seguridad
 
 - Las contraseñas **no se guardan en tablas propias**: las gestiona Supabase Auth (cifradas). La tabla `admin` solo guarda nombre y correo.
-- El público solo puede leer número, estado y vendedor del boleto. **No** puede leer nombres ni teléfonos de clientes, ni teléfonos de vendedores.
-- Solo los usuarios registrados en la tabla `admin` pueden crear, editar o borrar.
+- El público solo puede leer número, estado y vendedor del boleto. **No** puede leer nombres ni teléfonos de clientes, ni teléfonos ni correos de vendedores.
+- El público no escribe directamente en la base: solo puede pedir un boleto mediante la Edge Function, que verifica el captcha, limita a 5 solicitudes por teléfono y evita que dos personas aparten el mismo boleto.
+- Un **vendedor** solo ve y modifica los boletos de su rango, y solo puede cambiar estado, pago y datos del cliente (nunca el número ni el vendedor). El vendedor se reconoce por el correo registrado en su ficha.
+- Los administradores (tabla `admin`) pueden gestionar todo.
+- La página pública usa un cliente sin sesión, así nunca muestra datos privados aunque hayas iniciado sesión en el mismo navegador.
 - `js/config.js` contiene la clave **publishable** (pública por diseño; la protege RLS). **Nunca** subas la clave `service_role`/`secret` ni la contraseña de la base de datos. El `.gitignore` bloquea los archivos `.env`.
 - Los datos de prueba son genéricos (Vendedor 1, 2 y 3). Bórralos o edítalos desde el panel antes de usar la rifa de verdad.
 
@@ -61,6 +80,21 @@ Reglas que aplica la propia base de datos (no solo la web):
 3. Entra en `admin.html` con ese correo y contraseña.
 
 Recomendado: en **Authentication → Sign In / Providers**, desactiva *Allow new users to sign up* para que nadie más pueda crear cuentas.
+
+## Dar acceso a un vendedor
+
+1. En la pestaña **Vendedores** del panel, edita al vendedor y escribe su **correo de acceso**.
+2. En Supabase: **Authentication → Users → Add user** con ese mismo correo y una contraseña (marca *Auto Confirm User*). Pásale el correo y la contraseña.
+3. El vendedor entra en `admin.html` y ve solo sus solicitudes y boletos.
+
+## Captcha (Cloudflare Turnstile)
+
+1. Crea un sitio en [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) (gratis). Agrega el dominio `cesjj09.github.io`.
+2. Copia la **Site Key** en `js/config.js` (`TURNSTILE_SITE_KEY`). Es pública.
+3. Guarda la **Secret Key** en Supabase: **Edge Functions → Secrets → `TURNSTILE_SECRET_KEY`**. **Nunca** la pongas en el repo.
+4. Mientras uses las claves de prueba de Cloudflare (`1x00000000000000000000AA` y `1x0000000000000000000000000000000AA`), el captcha **siempre aprueba**: sirve para probar, pero no protege.
+
+La función se despliega desde `supabase/functions/solicitar-boleto` (`supabase functions deploy solicitar-boleto --no-verify-jwt`). Si usas otro dominio para la web, agrégalo a `ORIGENES_PERMITIDOS` en `index.ts`.
 
 ## Publicar en GitHub Pages
 

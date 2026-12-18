@@ -1,22 +1,28 @@
 import { supabase } from './supabase.js';
 import { EVENTO } from './config.js';
-import { $, h, aviso, dinero, pideConfirmacion } from './ui.js';
+import { $, h, aviso, dinero, pideConfirmacion, claseEstado } from './ui.js';
 
 const app = $('#app');
 const btnSalir = $('#btn-salir');
 const S = {
-  admin: null, boletos: [], vendedores: [], tab: 'boletos',
+  rol: null,            // 'admin' | 'vendedor'
+  usuario: null,        // { nombre, correo }
+  boletos: [], vendedores: [], tab: 'solicitudes',
   f: { desde: '', hasta: '', vendedor: '', estado: '', pago: '', texto: '' },
 };
+const esAdmin = () => S.rol === 'admin';
+const FILTROS_VACIOS = { desde: '', hasta: '', vendedor: '', estado: '', pago: '', texto: '' };
+const TEL_OK = /^[0-9+\-\s()]{7,20}$/;
 
 /* ───────────── Sesión ───────────── */
 btnSalir.addEventListener('click', async () => { await supabase.auth.signOut(); });
 
 let usuarioActual = null;
+let mensajeLogin = ''; // aviso que debe verse tras cerrar sesión por falta de permisos
 supabase.auth.onAuthStateChange((evento, sesion) => {
   // Se difiere para no bloquear el cliente de Supabase dentro del callback
   setTimeout(() => {
-    if (!sesion) { usuarioActual = null; pantallaLogin(); return; }
+    if (!sesion) { usuarioActual = null; S.rol = null; const m = mensajeLogin; mensajeLogin = ''; pantallaLogin(m); return; }
     // Renovaciones de token o cambios de pestaña no deben repintar el panel ni cerrar formularios
     if (usuarioActual === sesion.user.id) return;
     usuarioActual = sesion.user.id;
@@ -26,7 +32,7 @@ supabase.auth.onAuthStateChange((evento, sesion) => {
 
 /* ───────────── Login ───────────── */
 function pantallaLogin(mensaje = '') {
-  S.admin = null;
+  S.rol = null; S.usuario = null;
   btnSalir.hidden = true;
   const err = h('p', { class: 'err', role: 'alert' }, mensaje);
   const boton = h('button', { class: 'btn btn-red', type: 'submit' }, 'Iniciar sesión');
@@ -44,8 +50,8 @@ function pantallaLogin(mensaje = '') {
         boton.disabled = false; boton.textContent = 'Iniciar sesión';
       }
     } },
-    h('h1', {}, 'Administrador'),
-    h('p', { class: 'nota' }, 'Solo para el equipo que gestiona la rifa.'),
+    h('h1', {}, 'Acceso'),
+    h('p', { class: 'nota' }, 'Para administradores y vendedores de la rifa.'),
     h('div', { class: 'campo' }, h('label', { for: 'correo' }, 'Correo'),
       h('input', { id: 'correo', name: 'correo', type: 'email', autocomplete: 'username', required: true })),
     h('div', { class: 'campo' }, h('label', { for: 'clave' }, 'Contraseña'),
@@ -58,14 +64,19 @@ function pantallaLogin(mensaje = '') {
 }
 
 async function entrar(sesion) {
-  const { data, error } = await supabase.from('admin').select('nombre,correo').eq('id', sesion.user.id).maybeSingle();
-  if (error || !data) {
-    await supabase.auth.signOut();
-    pantallaLogin('Esta cuenta no tiene permisos de administrador.');
-    return;
+  const adm = await supabase.from('admin').select('nombre,correo').eq('id', sesion.user.id).maybeSingle();
+  if (adm.error) { mensajeLogin = 'No se pudo verificar tu cuenta. Inténtalo de nuevo.'; await supabase.auth.signOut(); return; }
+  if (adm.data) {
+    S.rol = 'admin'; S.usuario = adm.data;
+  } else {
+    // ¿Es vendedor? Gracias a RLS, un vendedor solo recibe su propia fila.
+    const ven = await supabase.from('vendedor').select('id,vendedor').limit(1).maybeSingle();
+    if (ven.error || !ven.data) { mensajeLogin = 'Esta cuenta no tiene permisos de administrador ni de vendedor.'; await supabase.auth.signOut(); return; }
+    S.rol = 'vendedor'; S.usuario = { nombre: ven.data.vendedor, correo: sesion.user.email };
   }
-  S.admin = data;
   btnSalir.hidden = false;
+  S.tab = 'solicitudes';
+  S.f = { ...FILTROS_VACIOS };
   await recargar();
   pintarPanel();
 }
@@ -76,36 +87,121 @@ async function recargar() {
     supabase.from('boleto').select('*').order('nombre'),
     supabase.from('vendedor').select('*').order('rango_inicio'),
   ]);
-  if (b.error || v.error) { aviso('No se pudieron cargar los datos. Inténtalo de nuevo.', 'error'); return; }
+  if (b.error || v.error) { aviso('No se pudieron cargar los datos. Inténtalo de nuevo.', 'error'); return false; }
   S.boletos = b.data;
   S.vendedores = v.data;
+  return true;
 }
 const vendedorDe = (id) => S.vendedores.find((v) => v.id === id);
+const chipEstado = (e) => h('span', { class: `estado-chip ${claseEstado(e)}` }, e);
+const soloDigitos = (t) => String(t).replace(/[^0-9+]/g, '');
+
+// Refresco automático para ver solicitudes nuevas sin recargar (no interrumpe formularios ni escritura)
+setInterval(async () => {
+  if (!S.rol || document.hidden || document.querySelector('dialog[open]')) return;
+  if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) return;
+  if (await recargar()) pintarPanel();
+}, 30_000);
 
 /* ───────────── Panel ───────────── */
 function pintarPanel() {
-  const c = { Disponible: 0, Vendido: 0, 'No asignado': 0 };
+  const c = { Disponible: 0, 'En revisión': 0, Vendido: 0, 'No asignado': 0 };
   let cobrado = 0, porCobrar = 0;
   for (const t of S.boletos) {
     c[t.disponibilidad]++;
     if (t.disponibilidad === 'Vendido') (t.pago === 'Pendiente' ? (porCobrar += EVENTO.precio) : (cobrado += EVENTO.precio));
   }
+  if (!esAdmin() && S.tab === 'vendedores') S.tab = 'solicitudes';
   const stat = (txt, val, cls = '') => h('div', { class: `stat ${cls}` }, h('span', {}, txt), h('b', {}, val));
-
   const tabBtn = (id, txt) => h('button', { role: 'tab', 'aria-selected': String(S.tab === id), onclick: () => { S.tab = id; pintarPanel(); } }, txt);
 
+  const vista = S.tab === 'solicitudes' ? vistaSolicitudes() : S.tab === 'boletos' ? vistaBoletos() : vistaVendedores();
   app.replaceChildren(h('section', { class: 'panel' }, h('div', { class: 'wrap' },
     h('div', { class: 'panel-cab' },
-      h('div', {}, h('h1', {}, 'Panel de control'), h('p', { class: 'quien' }, `Sesión de ${S.admin.nombre} (${S.admin.correo})`)),
-      h('button', { class: 'btn btn-ghost', type: 'button', onclick: async () => { await recargar(); pintarPanel(); aviso('Datos actualizados'); } }, 'Actualizar datos'),
+      h('div', {}, h('h1', {}, 'Panel de control'),
+        h('p', { class: 'quien' }, `Sesión de ${S.usuario.nombre} (${esAdmin() ? 'administrador' : 'vendedor'}, ${S.usuario.correo})`)),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: async () => { if (await recargar()) { pintarPanel(); aviso('Datos actualizados'); } } }, 'Actualizar datos'),
     ),
     h('div', { class: 'stats' },
-      stat('Disponibles', c.Disponible), stat('Vendidos', c.Vendido), stat('No asignados', c['No asignado']),
+      stat('Disponibles', c.Disponible), stat('En revisión', c['En revisión']), stat('Vendidos', c.Vendido),
+      esAdmin() ? stat('No asignados', c['No asignado']) : null,
       stat('Cobrado', dinero(cobrado), 'dinero'), stat('Por cobrar', dinero(porCobrar), 'dinero'),
     ),
-    h('div', { class: 'tabs', role: 'tablist' }, tabBtn('boletos', 'Boletos'), tabBtn('vendedores', 'Vendedores')),
-    S.tab === 'boletos' ? vistaBoletos() : vistaVendedores(),
+    h('div', { class: 'tabs', role: 'tablist' },
+      tabBtn('solicitudes', `Solicitudes (${c['En revisión']})`), tabBtn('boletos', 'Boletos'),
+      esAdmin() ? tabBtn('vendedores', 'Vendedores') : null),
+    vista,
   )));
+}
+
+/* ───────────── Solicitudes (En revisión) ───────────── */
+function vistaSolicitudes() {
+  const lista = S.boletos.filter((t) => t.disponibilidad === 'En revisión');
+  if (!lista.length) {
+    return h('div', { class: 'vacio' }, 'No hay solicitudes por revisar. Cuando alguien pida un boleto desde la página, aparecerá aquí.');
+  }
+  const filas = lista.map((t) => {
+    const v = vendedorDe(t.vendedor_id);
+    return h('tr', {},
+      h('td', { class: 'num' }, t.nombre),
+      h('td', {}, v ? v.abreviatura : '—'),
+      h('td', {}, t.cliente || '—'),
+      h('td', {}, t.numero_cliente ? h('a', { class: 'tel', href: `tel:${soloDigitos(t.numero_cliente)}` }, t.numero_cliente) : '—'),
+      h('td', { class: 'acciones' },
+        h('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: () => confirmarVenta(t) }, 'Confirmar y cerrar venta'),
+        h('button', { class: 'btn btn-danger btn-sm', type: 'button', onclick: () => rechazarSolicitud(t) }, 'Rechazar')),
+    );
+  });
+  return h('div', {},
+    h('p', { class: 'contador' }, `${lista.length} ${lista.length === 1 ? 'solicitud espera' : 'solicitudes esperan'} tu revisión. Contacta al cliente, cobra y luego confirma la venta.`),
+    h('div', { class: 'tabla-caja' }, h('table', {},
+      h('thead', {}, h('tr', {}, ['Boleto', 'Vendedor', 'Cliente', 'Teléfono', ''].map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', {}, filas))),
+    h('p', { class: 'pie-tabla' }, 'Se actualiza sola cada 30 segundos.'),
+  );
+}
+
+// Cambia el estado solo si el boleto sigue "En revisión" (evita pisar a otra persona que lo revisó antes)
+async function cambiarSolicitud(t, cambios, textoOk) {
+  const { data, error } = await supabase.from('boleto').update(cambios).eq('id', t.id).eq('disponibilidad', 'En revisión').select('id');
+  if (error) { aviso('No se pudo guardar. Inténtalo de nuevo.', 'error'); return false; }
+  if (!data?.length) { aviso(`El boleto ${t.nombre} ya fue revisado por otra persona.`, 'error'); }
+  else aviso(textoOk);
+  await recargar(); pintarPanel();
+  return true;
+}
+
+function confirmarVenta(t) {
+  const err = h('p', { class: 'err', role: 'alert' });
+  const pago = h('select', { id: 'cv-pago' }, ['Efectivo', 'Transferencia', 'Pendiente'].map((p) => h('option', { value: p }, p)));
+  const guardar = h('button', { class: 'btn btn-red', type: 'submit' }, 'Confirmar y cerrar venta');
+  const form = h('form', { class: 'modal-body', method: 'dialog',
+    onsubmit: async (e) => {
+      e.preventDefault(); err.textContent = ''; guardar.disabled = true;
+      const ok = await cambiarSolicitud(t, { disponibilidad: 'Vendido', pago: pago.value }, `Venta del boleto ${t.nombre} cerrada`);
+      if (ok) dlg.close(); else guardar.disabled = false;
+    } },
+    h('h2', {}, `Cerrar venta del boleto ${t.nombre}`),
+    h('p', {}, `Cliente: ${t.cliente}${t.numero_cliente ? ` (${t.numero_cliente})` : ''}. Valor: ${dinero(EVENTO.precio)}.`),
+    h('p', { class: 'nota' }, 'Al confirmar, el boleto queda como Vendido. Elige cómo pagó el cliente; si aún no pagó, deja «Pendiente».'),
+    h('div', { class: 'campo' }, h('label', { for: 'cv-pago' }, 'Forma de pago'), pago),
+    err,
+    h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), guardar),
+  );
+  const dlg = h('dialog', { class: 'modal modal-lg' }, form);
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+async function rechazarSolicitud(t) {
+  const ok = await pideConfirmacion({
+    titulo: 'Rechazar solicitud',
+    mensaje: `El boleto ${t.nombre} volverá a estar Disponible y se borrarán los datos de ${t.cliente}. ¿Rechazar la solicitud?`,
+    confirmar: 'Sí, rechazar', peligro: true,
+  });
+  if (!ok) return;
+  await cambiarSolicitud(t, { disponibilidad: 'Disponible', cliente: null, numero_cliente: null, pago: null }, `Solicitud del boleto ${t.nombre} rechazada`);
 }
 
 /* ───────────── Boletos ───────────── */
@@ -125,6 +221,8 @@ function vistaBoletos() {
     oninput: (e) => { S.f[k] = e.target.value; repintarTabla(); } });
   const sel = (k, id, opciones) => h('select', { id, onchange: (e) => { S.f[k] = e.target.value; repintarTabla(); } },
     opciones.map(([v, t]) => h('option', { value: v, selected: S.f[k] === v }, t)));
+  const opcionesVend = [['', 'Todos'], ...(esAdmin() ? [['ninguno', 'Sin vendedor']] : []),
+    ...S.vendedores.map((v) => [String(v.id), `${v.abreviatura} · ${v.vendedor}`])];
 
   const cuerpo = h('div', { id: 'tabla-boletos' });
   setTimeout(repintarTabla, 0);
@@ -133,11 +231,11 @@ function vistaBoletos() {
     h('div', { class: 'filtros-admin' },
       campo('f-desde', 'Desde el número', num('desde', 'f-desde', '1')),
       campo('f-hasta', 'Hasta el número', num('hasta', 'f-hasta', String(EVENTO.totalBoletos))),
-      campo('f-vend', 'Vendedor', sel('vendedor', 'f-vend', [['', 'Todos'], ['ninguno', 'Sin vendedor'], ...S.vendedores.map((v) => [String(v.id), `${v.abreviatura} · ${v.vendedor}`])])),
-      campo('f-est', 'Estado', sel('estado', 'f-est', [['', 'Todos'], ['Disponible', 'Disponible'], ['Vendido', 'Vendido'], ['No asignado', 'No asignado']])),
+      campo('f-vend', 'Vendedor', sel('vendedor', 'f-vend', opcionesVend)),
+      campo('f-est', 'Estado', sel('estado', 'f-est', [['', 'Todos'], ['Disponible', 'Disponible'], ['En revisión', 'En revisión'], ['Vendido', 'Vendido'], ['No asignado', 'No asignado']])),
       campo('f-pago', 'Pago', sel('pago', 'f-pago', [['', 'Todos'], ['Efectivo', 'Efectivo'], ['Transferencia', 'Transferencia'], ['Pendiente', 'Pendiente']])),
       campo('f-txt', 'Cliente o teléfono', h('input', { id: 'f-txt', type: 'search', placeholder: 'Buscar…', value: S.f.texto, oninput: (e) => { S.f.texto = e.target.value; repintarTabla(); } })),
-      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => { S.f = { desde: '', hasta: '', vendedor: '', estado: '', pago: '', texto: '' }; pintarPanel(); } }, 'Limpiar filtros'),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => { S.f = { ...FILTROS_VACIOS }; pintarPanel(); } }, 'Limpiar filtros'),
     ),
     cuerpo,
   );
@@ -152,7 +250,7 @@ function repintarTabla() {
     return h('tr', {},
       h('td', { class: 'num' }, t.nombre),
       h('td', {}, v ? v.abreviatura : '—'),
-      h('td', {}, h('span', { class: `estado-chip estado-${t.disponibilidad}` }, t.disponibilidad)),
+      h('td', {}, chipEstado(t.disponibilidad)),
       h('td', { class: t.pago ? `pago-${t.pago}` : '' }, t.pago || '—'),
       h('td', {}, t.cliente || '—'),
       h('td', {}, t.numero_cliente || '—'),
@@ -173,11 +271,10 @@ function editarBoleto(t) {
   const sinVendedor = t.vendedor_id == null;
   const v = vendedorDe(t.vendedor_id);
   const err = h('p', { class: 'err', role: 'alert' });
-  const detalle = h('div', { class: 'dos' });
 
-  const radio = (valor, texto) => h('label', {},
-    h('input', { type: 'radio', name: 'estado', value: valor, checked: t.disponibilidad === valor, disabled: sinVendedor,
-      onchange: alternar }), h('span', {}, texto));
+  const radio = (valor) => h('label', {},
+    h('input', { type: 'radio', name: 'estado', value: valor, checked: t.disponibilidad === valor, disabled: sinVendedor, onchange: alternar }),
+    h('span', {}, valor));
 
   const pago = h('select', { id: 'e-pago', name: 'pago' },
     ['Pendiente', 'Efectivo', 'Transferencia'].map((p) => h('option', { value: p, selected: (t.pago || 'Pendiente') === p }, p)));
@@ -186,26 +283,40 @@ function editarBoleto(t) {
   const campoPago = h('div', { class: 'campo' }, h('label', { for: 'e-pago' }, 'Forma de pago'), pago);
   const campoCli = h('div', { class: 'campo' }, h('label', { for: 'e-cli' }, 'Nombre del cliente'), cliente);
   const campoTel = h('div', { class: 'campo' }, h('label', { for: 'e-tel' }, 'Teléfono del cliente (opcional)'), tel);
-  detalle.append(campoPago, campoCli, campoTel);
-  detalle.style.gridTemplateColumns = '1fr';
+  const detalle = h('div', { style: 'display:grid;gap:1rem' }, campoPago, campoCli, campoTel);
 
   const guardar = h('button', { class: 'btn btn-red', type: 'submit', disabled: sinVendedor }, 'Guardar cambios');
 
   function alternar() {
-    const vendido = form.estado.value === 'Vendido';
-    detalle.hidden = !vendido;
+    const e = form.estado.value;
+    detalle.hidden = e === 'Disponible';
+    campoPago.hidden = e !== 'Vendido';
   }
 
   const form = h('form', { class: 'modal-body', method: 'dialog',
     onsubmit: async (e) => {
       e.preventDefault();
       err.textContent = '';
-      const vendido = form.estado.value === 'Vendido';
-      const cambios = vendido
-        ? { disponibilidad: 'Vendido', pago: pago.value, cliente: cliente.value.trim(), numero_cliente: tel.value.trim() || null }
-        : { disponibilidad: 'Disponible', pago: null, cliente: null, numero_cliente: null };
-      if (vendido && !cambios.cliente) { err.textContent = 'Escribe el nombre del cliente para marcarlo como vendido.'; cliente.focus(); return; }
-      if (vendido && cambios.numero_cliente && !/^[0-9+\-\s()]{7,20}$/.test(cambios.numero_cliente)) { err.textContent = 'El teléfono solo puede llevar números, espacios, + y guiones (mínimo 7 dígitos).'; tel.focus(); return; }
+      const nuevo = form.estado.value;
+      const conCliente = nuevo !== 'Disponible';
+      const cambios = {
+        disponibilidad: nuevo,
+        pago: nuevo === 'Vendido' ? pago.value : null,
+        cliente: conCliente ? cliente.value.trim() : null,
+        numero_cliente: conCliente ? (tel.value.trim() || null) : null,
+      };
+      if (conCliente && !cambios.cliente) { err.textContent = 'Escribe el nombre del cliente.'; cliente.focus(); return; }
+      if (cambios.numero_cliente && !TEL_OK.test(cambios.numero_cliente)) { err.textContent = 'El teléfono solo puede llevar números, espacios, + y guiones (mínimo 7 dígitos).'; tel.focus(); return; }
+      if (nuevo === t.disponibilidad && cambios.cliente === t.cliente && cambios.numero_cliente === t.numero_cliente && cambios.pago === t.pago) {
+        err.textContent = 'No hiciste ningún cambio.'; return;
+      }
+      const borra = !conCliente && (t.cliente || t.numero_cliente);
+      const ok = await pideConfirmacion({
+        titulo: 'Confirmar cambio',
+        mensaje: `Boleto ${t.nombre}: de «${t.disponibilidad}» a «${nuevo}».${borra ? ` Se borrarán los datos de ${t.cliente}.` : ''} ¿Guardar el cambio?`,
+        confirmar: 'Sí, guardar',
+      });
+      if (!ok) return;
       guardar.disabled = true;
       const { error } = await supabase.from('boleto').update(cambios).eq('id', t.id);
       if (error) { err.textContent = 'No se pudo guardar. Inténtalo de nuevo.'; guardar.disabled = false; return; }
@@ -217,7 +328,7 @@ function editarBoleto(t) {
     h('p', { class: 'nota' }, v ? `Vendedor: ${v.vendedor} (${v.abreviatura})` : 'Este boleto aún no tiene vendedor.'),
     sinVendedor ? h('p', { class: 'nota' }, 'Para poder venderlo, primero asígnalo a un vendedor en la pestaña Vendedores (el rango del vendedor lo incluye).') : null,
     h('fieldset', { style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'sr-only' }, 'Estado'),
-      h('div', { class: 'radios' }, radio('Disponible', 'Disponible'), radio('Vendido', 'Vendido'))),
+      h('div', { class: 'radios' }, radio('Disponible'), radio('En revisión'), radio('Vendido'))),
     detalle, err,
     h('div', { class: 'modal-actions' },
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), guardar),
@@ -225,24 +336,26 @@ function editarBoleto(t) {
   const dlg = h('dialog', { class: 'modal modal-lg' }, form);
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
-  if (t.disponibilidad !== 'Vendido') detalle.hidden = true;
+  if (!sinVendedor) alternar(); else { detalle.hidden = true; }
   dlg.showModal();
 }
 
-/* ───────────── Vendedores ───────────── */
+/* ───────────── Vendedores (solo administrador) ───────────── */
 function vistaVendedores() {
   const filas = S.vendedores.map((v) => {
     const suyos = S.boletos.filter((t) => t.vendedor_id === v.id);
     const vendidos = suyos.filter((t) => t.disponibilidad === 'Vendido').length;
+    const enRevision = suyos.filter((t) => t.disponibilidad === 'En revisión').length;
     return h('tr', {},
       h('td', {}, v.vendedor), h('td', {}, v.abreviatura),
       h('td', {}, `${v.rango_inicio} al ${v.rango_fin}`),
       h('td', {}, `${suyos.length} boletos`),
-      h('td', {}, `${vendidos} vendidos`),
+      h('td', {}, `${vendidos} vendidos, ${enRevision} en revisión`),
       h('td', {}, v.numero_vendedor || '—'),
+      h('td', {}, v.correo || 'Sin acceso'),
       h('td', { class: 'acciones' },
         h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => editarVendedor(v) }, 'Editar'),
-        h('button', { class: 'btn btn-danger btn-sm', type: 'button', onclick: () => borrarVendedor(v, vendidos) }, 'Borrar')),
+        h('button', { class: 'btn btn-danger btn-sm', type: 'button', onclick: () => borrarVendedor(v, vendidos + enRevision) }, 'Borrar')),
     );
   });
   const libres = S.boletos.filter((t) => t.vendedor_id == null).length;
@@ -252,7 +365,7 @@ function vistaVendedores() {
       h('button', { class: 'btn btn-red', type: 'button', onclick: () => editarVendedor(null) }, 'Nuevo vendedor')),
     S.vendedores.length
       ? h('div', { class: 'tabla-caja' }, h('table', {},
-          h('thead', {}, h('tr', {}, ['Vendedor', 'Abreviatura', 'Rango', 'Asignados', 'Ventas', 'Teléfono', ''].map((x) => h('th', { scope: 'col' }, x)))),
+          h('thead', {}, h('tr', {}, ['Vendedor', 'Abreviatura', 'Rango', 'Asignados', 'Ventas', 'Teléfono', 'Correo de acceso', ''].map((x) => h('th', { scope: 'col' }, x)))),
           h('tbody', {}, filas)))
       : h('div', { class: 'vacio' }, 'Aún no hay vendedores. Crea el primero con «Nuevo vendedor».'),
   );
@@ -261,7 +374,8 @@ function vistaVendedores() {
 function mensajeDeError(error) {
   const m = error.message || '';
   if (error.code === '23P01') return 'Ese rango se cruza con el de otro vendedor. Elige números que nadie tenga.';
-  if (error.code === '23514') return 'El rango debe tener al menos 10 boletos y estar entre 1 y ' + EVENTO.totalBoletos + '.';
+  if (error.code === '23505') return 'Ese correo ya está asignado a otro vendedor.';
+  if (error.code === '23514') return m.includes('correo') ? 'El correo no tiene un formato válido.' : 'El rango debe tener al menos 10 boletos y estar entre 1 y ' + EVENTO.totalBoletos + '.';
   if (error.code === 'P0001') return m;
   return 'No se pudo guardar. Inténtalo de nuevo.';
 }
@@ -275,6 +389,7 @@ function editarVendedor(v) {
   const ini = inp('v-ini', 'ini', { type: 'number', min: 1, max: EVENTO.totalBoletos, required: true, inputMode: 'numeric', value: v?.rango_inicio ?? '' });
   const fin = inp('v-fin', 'fin', { type: 'number', min: 1, max: EVENTO.totalBoletos, required: true, inputMode: 'numeric', value: v?.rango_fin ?? '' });
   const tel = inp('v-tel', 'tel', { type: 'tel', maxLength: 20, inputMode: 'tel', value: v?.numero_vendedor || '' });
+  const correo = inp('v-cor', 'correo', { type: 'email', maxLength: 120, autocomplete: 'off', value: v?.correo || '' });
   const campo = (id, txt, c) => h('div', { class: 'campo' }, h('label', { for: id }, txt), c);
   const guardar = h('button', { class: 'btn btn-red', type: 'submit' }, nuevo ? 'Crear vendedor' : 'Guardar cambios');
 
@@ -286,14 +401,22 @@ function editarVendedor(v) {
         vendedor: nombre.value.trim(), abreviatura: abrev.value.trim().toUpperCase(),
         rango_inicio: parseInt(ini.value, 10), rango_fin: parseInt(fin.value, 10),
         numero_vendedor: tel.value.trim() || null,
+        correo: correo.value.trim().toLowerCase() || null,
       };
       if (!d.vendedor || !d.abreviatura) { err.textContent = 'Completa el nombre y la abreviatura.'; return; }
       if (!Number.isInteger(d.rango_inicio) || !Number.isInteger(d.rango_fin)) { err.textContent = 'Escribe el primer y el último número del rango.'; return; }
       if (d.rango_inicio < 1 || d.rango_fin > EVENTO.totalBoletos) { err.textContent = `El rango debe estar entre 1 y ${EVENTO.totalBoletos}.`; return; }
       if (d.rango_fin - d.rango_inicio + 1 < 10) { err.textContent = 'El rango mínimo es de 10 boletos.'; return; }
-      if (d.numero_vendedor && !/^[0-9+\-\s()]{7,20}$/.test(d.numero_vendedor)) { err.textContent = 'El teléfono solo puede llevar números, espacios, + y guiones (mínimo 7 dígitos).'; return; }
+      if (d.numero_vendedor && !TEL_OK.test(d.numero_vendedor)) { err.textContent = 'El teléfono solo puede llevar números, espacios, + y guiones (mínimo 7 dígitos).'; return; }
+      if (d.correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.correo)) { err.textContent = 'El correo no tiene un formato válido.'; return; }
       const choca = S.vendedores.find((o) => o.id !== v?.id && d.rango_inicio <= o.rango_fin && d.rango_fin >= o.rango_inicio);
       if (choca) { err.textContent = `Ese rango se cruza con el de ${choca.vendedor} (${choca.rango_inicio} al ${choca.rango_fin}).`; return; }
+      const ok = await pideConfirmacion({
+        titulo: nuevo ? 'Confirmar nuevo vendedor' : 'Confirmar cambios',
+        mensaje: `${nuevo ? 'Se creará' : 'Se guardarán los cambios de'} ${d.vendedor} (${d.abreviatura}) con los boletos del ${d.rango_inicio} al ${d.rango_fin}${d.correo ? ` y acceso con ${d.correo}` : ' y sin acceso al panel'}. ¿Continuar?`,
+        confirmar: nuevo ? 'Sí, crear' : 'Sí, guardar',
+      });
+      if (!ok) return;
       guardar.disabled = true;
       const { error } = nuevo ? await supabase.from('vendedor').insert(d) : await supabase.from('vendedor').update(d).eq('id', v.id);
       if (error) { err.textContent = mensajeDeError(error); guardar.disabled = false; return; }
@@ -305,7 +428,8 @@ function editarVendedor(v) {
     campo('v-nom', 'Nombre del vendedor', nombre),
     h('div', { class: 'dos' }, campo('v-abr', 'Abreviatura (máx. 6)', abrev), campo('v-tel', 'Teléfono (opcional)', tel)),
     h('div', { class: 'dos' }, campo('v-ini', 'Primer boleto', ini), campo('v-fin', 'Último boleto', fin)),
-    h('p', { class: 'nota' }, 'Mínimo 10 boletos por vendedor. Los boletos del rango pasan a «Disponible» automáticamente.'),
+    campo('v-cor', 'Correo de acceso al panel (opcional)', correo),
+    h('p', { class: 'nota' }, 'Mínimo 10 boletos por vendedor. Los boletos del rango pasan a «Disponible» automáticamente. Para que pueda entrar a revisar sus solicitudes, crea un usuario con ese mismo correo en Supabase (Authentication → Users).'),
     err,
     h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), guardar),
   );
@@ -315,9 +439,9 @@ function editarVendedor(v) {
   dlg.showModal();
 }
 
-async function borrarVendedor(v, vendidos) {
-  if (vendidos > 0) {
-    aviso(`No se puede borrar a ${v.vendedor}: tiene ${vendidos} boletos vendidos.`, 'error');
+async function borrarVendedor(v, conVentas) {
+  if (conVentas > 0) {
+    aviso(`No se puede borrar a ${v.vendedor}: tiene ${conVentas} boletos vendidos o en revisión.`, 'error');
     return;
   }
   const ok = await pideConfirmacion({
@@ -332,5 +456,4 @@ async function borrarVendedor(v, vendidos) {
   aviso('Vendedor borrado');
 }
 
-/* ───────────── Inicio ───────────── */
 // La pantalla inicial la decide onAuthStateChange (INITIAL_SESSION): login o panel.

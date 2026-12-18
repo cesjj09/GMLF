@@ -21,6 +21,7 @@
   --blue: #2563ff;
   --blue-soft: #1a2f66;
   --muted: #a9a9b0;
+  --blue-link: #7aa5ff;
   --text: #f4f4f5;
   --ok: #2ecc71;
   --radius: 10px;
@@ -116,7 +117,7 @@ h1, h2, h3 { font-family: var(--f-display); line-height: 1; margin: 0; letter-sp
 .barra i { display: block; height: 100%; transition: width .8s cubic-bezier(.2,.7,.2,1); }
 .barra .b-vendido { background: var(--red-btn); }
 .barra .b-disp { background: var(--blue); }
-.talon-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin-top: 1.1rem; }
+.talon-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: 1.1rem; }
 .talon-stats div { padding-top: .25rem; }
 .talon-stats b { display: block; font-family: var(--f-display); font-size: 1.9rem; line-height: 1; }
 .talon-stats span { font-size: .85rem; color: #4a4a52; display: flex; align-items: center; gap: .4rem; }
@@ -124,6 +125,7 @@ h1, h2, h3 { font-family: var(--f-display); line-height: 1; margin: 0; letter-sp
 .punto-disp { background: var(--blue); }
 .punto-vend { background: var(--red-btn); }
 .punto-na { background: #8b8b93; }
+.punto-rev { background: #f5b82e; }
 .talon-bottom { padding-top: 1.1rem; }
 .talon-bottom p { margin: 0 0 .6rem; font-weight: 600; font-size: .95rem; color: #33333a; }
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; max-height: 9.5rem; overflow: auto; padding: .1rem; }
@@ -179,6 +181,7 @@ h1, h2, h3 { font-family: var(--f-display); line-height: 1; margin: 0; letter-sp
 .t:hover { transform: translateY(-3px) rotate(-1.5deg); filter: brightness(1.12); }
 .t[data-estado="Disponible"] { background: var(--blue); color: #fff; }
 .t[data-estado="Vendido"] { background: #3a1013; color: #ff7378; text-decoration: line-through; text-decoration-thickness: 3px; }
+.t[data-estado="En revisión"] { background: #4a3a0c; color: #ffd166; }
 .t[data-estado="No asignado"] { background: var(--ink-3); color: #85858c; }
 .t.resaltado { animation: late 1s ease 2; }
 @keyframes late { 50% { transform: scale(1.18); filter: brightness(1.35); } }
@@ -200,7 +203,8 @@ h1, h2, h3 { font-family: var(--f-display); line-height: 1; margin: 0; letter-sp
 .estado-chip { display: inline-flex; align-items: center; gap: .5rem; padding: .3rem .8rem; border-radius: 99px; font-weight: 700; font-size: .95rem; width: fit-content; }
 .estado-Disponible { background: var(--blue); color: #fff; }
 .estado-Vendido { background: #3a1013; color: #ff9094; }
-.estado-No\ asignado { background: var(--ink-3); color: #b0b0b6; }
+.estado-En-revision { background: #4a3a0c; color: #ffd166; }
+.estado-No-asignado { background: var(--ink-3); color: #b0b0b6; }
 .nota { color: var(--muted); font-size: .95rem; margin: 0; }
 .err { color: #ff8a8e; font-weight: 600; margin: 0; }
 .dos { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
@@ -252,6 +256,9 @@ th { position: sticky; top: 0; background: var(--ink-3); font-size: .85rem; colo
 tbody tr:hover { background: #151517; }
 td.num { font-family: var(--f-display); font-weight: 800; font-size: 1.4rem; }
 td.acciones { text-align: right; display: flex; gap: .4rem; justify-content: flex-end; }
+.captcha { min-height: 65px; }
+.exito { display: grid; gap: .75rem; }
+.exito h2 { color: var(--ok); }
 .pago-Pendiente { color: #ffd166; font-weight: 700; }
 .pago-Efectivo, .pago-Transferencia { color: var(--ok); font-weight: 700; }
 
@@ -267,6 +274,7 @@ td.acciones { text-align: right; display: flex; gap: .4rem; justify-content: fle
   .hero .wrap { grid-template-columns: 1fr; }
 }
 @media (max-width: 520px) {
+  .talon-stats { grid-template-columns: repeat(2, 1fr); gap: .75rem .5rem; }
   .brand img { height: 28px; }
   .nav a, .nav button { padding: .5rem .55rem; font-size: .95rem; }
   .grid-boletos { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: .45rem; }
@@ -274,3 +282,6 @@ td.acciones { text-align: right; display: flex; gap: .4rem; justify-content: fle
   .dos { grid-template-columns: 1fr; }
   .modal-actions .btn { flex: 1; }
 }
+
+td a.tel { color: var(--blue-link); font-weight: 600; }
+.pie-tabla { color: var(--muted); font-size: .9rem; margin: .75rem 0 0; }
