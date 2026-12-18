@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GMLF · Rifa de Televisor</title>
+  <meta name="description" content="Rifa de Televisor en Comayagua, 6 de enero de 2027. Consulta qué boletos siguen disponibles.">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" href="assets/favicon.png">
+  <link rel="preload" href="assets/fonts/big-shoulders-display-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <a class="brand" href="./" aria-label="GMLF, inicio"><img src="assets/logo.jpeg" alt="GMLF, tus favoritos"></a>
+      <nav class="nav" aria-label="Principal">
+        <a href="#inicio" aria-current="page">Inicio</a>
+        <a href="#boletos">Boletos</a>
+        <a href="admin.html">Administrador</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="inicio">
+    <section class="hero">
+      <div class="wrap">
+        <div>
+          <h1>Rifa de<br>Televisor</h1>
+          <p class="hero-lead">Consulta en tiempo real qué números siguen libres. La compra de cada boleto se hace directamente con tu vendedor.</p>
+          <dl class="datos">
+            <div><dt>Fecha</dt><dd id="d-fecha">6 de enero de 2027</dd></div>
+            <div><dt>Lugar</dt><dd id="d-lugar">Comayagua</dd></div>
+            <div><dt>Cada boleto</dt><dd id="d-precio">L 100</dd></div>
+          </dl>
+          <div class="hero-actions">
+            <a class="btn btn-red" href="#boletos">Ver todos los boletos</a>
+            <button class="btn btn-line" id="btn-azar" type="button">Dame un boleto al azar</button>
+          </div>
+        </div>
+
+        <aside class="talon" aria-labelledby="t-titulo">
+          <div class="talon-top">
+            <h2 id="t-titulo">Siguen disponibles</h2>
+            <div class="talon-num"><span id="n-disp" data-valor="0">0</span><small id="n-total">de 250</small></div>
+            <div class="barra" role="img" aria-label="Avance de ventas"><i class="b-vendido" id="barra-vend" style="width:0"></i><i class="b-disp" id="barra-disp" style="width:0"></i></div>
+            <div class="talon-stats">
+              <div><b id="s-disp" data-valor="0">0</b><span><i class="punto punto-disp"></i>Disponibles</span></div>
+              <div><b id="s-vend" data-valor="0">0</b><span><i class="punto punto-vend"></i>Vendidos</span></div>
+              <div><b id="s-na" data-valor="0">0</b><span><i class="punto punto-na"></i>Sin asignar</span></div>
+            </div>
+          </div>
+          <div class="talon-bottom">
+            <p>Toca un número para ver su detalle:</p>
+            <div class="chips" id="chips" aria-live="polite"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="seccion" id="boletos" style="background:var(--ink-2);border-block:1px solid var(--line)">
+      <div class="wrap">
+        <h2>Todos los boletos</h2>
+        <p class="sub">Filtra por estado o por vendedor, o busca un número concreto.</p>
+
+        <div class="filtros">
+          <div class="seg" id="seg-estado" role="group" aria-label="Filtrar por estado"></div>
+          <div class="campo" style="min-width:170px">
+            <label for="f-vendedor">Vendedor</label>
+            <select id="f-vendedor"><option value="">Todos</option></select>
+          </div>
+          <div class="campo" style="width:130px">
+            <label for="f-buscar">Número</label>
+            <input id="f-buscar" type="number" inputmode="numeric" min="1" max="250" placeholder="Ej. 42">
+          </div>
+        </div>
+
+        <ul class="leyenda" aria-label="Leyenda">
+          <li><i class="punto punto-disp"></i>Disponible</li>
+          <li><i class="punto punto-vend"></i>Vendido (tachado)</li>
+          <li><i class="punto punto-na"></i>No asignado</li>
+        </ul>
+
+        <p class="contador" id="contador" style="color:var(--muted);margin:0 0 .75rem"></p>
+        <div class="grid-boletos" id="grid" aria-live="polite"></div>
+        <p class="err" id="error-carga" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="pie">
+    <div class="wrap">
+      <img src="assets/logo.jpeg" alt="GMLF, tus favoritos">
+      <p>Los boletos se venden de forma privada. Esta página solo muestra su disponibilidad.</p>
+      <p>Se actualiza sola cada minuto. <button class="btn btn-ghost btn-sm" id="btn-refrescar" type="button">Actualizar ahora</button></p>
+    </div>
+  </footer>
+
+  <dialog class="modal" id="modal-boleto" aria-labelledby="mb-titulo">
+    <form method="dialog" class="modal-body">
+      <h2 id="mb-titulo">Boleto</h2>
+      <div class="num-grande" id="mb-num">0</div>
+      <span class="estado-chip" id="mb-estado"></span>
+      <p class="nota" id="mb-vendedor"></p>
+      <p class="nota" id="mb-ayuda"></p>
+      <div class="modal-actions"><button class="btn btn-red" value="cerrar">Cerrar</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/public.js"></script>
+</body>
+</html>

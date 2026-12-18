@@ -1,0 +1,23 @@
+# Secretos y entornos locales: NUNCA subir
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+service_role*
+supabase/.temp/
+supabase/.branches/
+
+# Dependencias y compilados
+node_modules/
+dist/
+.cache/
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
