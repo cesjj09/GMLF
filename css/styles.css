@@ -285,3 +285,54 @@ td.acciones { text-align: right; display: flex; gap: .4rem; justify-content: fle
 
 td a.tel { color: var(--blue-link); font-weight: 600; }
 .pie-tabla { color: var(--muted); font-size: .9rem; margin: .75rem 0 0; }
+
+/* ───── Boletos en celular: tarjetas desplegables (≤640px) ───── */
+.tarjetas { display: grid; grid-template-columns: 1fr; gap: .6rem; margin: 0; padding: 0; list-style: none; }
+.tb {
+  --estado: #6c6c74;
+  background: var(--ink-2);
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--estado);
+  border-radius: 14px;
+  overflow: hidden;
+  transition: background .2s ease, border-color .2s ease;
+}
+.tb[data-estado="Disponible"] { --estado: var(--blue); }
+.tb[data-estado="En revisión"] { --estado: #f5b82e; }
+.tb[data-estado="Vendido"] { --estado: var(--red-btn); }
+.tb[data-estado="No asignado"] { --estado: #6c6c74; }
+.tb.abierta { background: var(--ink-3); border-color: var(--estado); }
+
+.tb-cab {
+  display: flex; align-items: center; gap: .75rem; width: 100%;
+  min-height: 56px; padding: .6rem 1rem;
+  background: transparent; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.tb-cab:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
+.tb-num { font-family: var(--f-display); font-weight: 900; font-size: 2rem; line-height: 1; min-width: 3.2ch; }
+.tb-flecha {
+  margin-left: auto; width: .7rem; height: .7rem; flex: none;
+  border-right: 3px solid var(--red); border-bottom: 3px solid var(--red);
+  transform: rotate(45deg) translate(-2px, -2px); transition: transform .25s ease;
+}
+.tb.abierta .tb-flecha { transform: rotate(-135deg) translate(-2px, -2px); }
+
+/* Despliegue animado; cerrado = oculto también para teclado y lectores (visibility) */
+.tb-detalle { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; }
+.tb.abierta .tb-detalle { grid-template-rows: 1fr; }
+.tb-clip { overflow: hidden; min-height: 0; visibility: hidden; transition: visibility 0s linear .25s; }
+.tb.abierta .tb-clip { visibility: visible; transition-delay: 0s; }
+.tb-cuerpo { padding: .25rem 1rem 1rem; border-top: 1px solid var(--line); }
+
+.tb-info { margin: 0; display: grid; }
+.tb-fila { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.tb-fila dt { color: var(--muted); font-size: .9rem; flex: none; }
+.tb-fila dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.tb-editar { width: 100%; min-height: 44px; margin-top: .9rem; }
+
+@media (max-width: 640px) {
+  .filtros-admin { grid-template-columns: repeat(2, 1fr); }
+  .filtros-admin > * { min-width: 0; }
+  .tabs { overflow-x: auto; }
+  .tabs button { padding: .7rem .8rem; white-space: nowrap; }
+}

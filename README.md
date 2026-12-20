@@ -104,6 +104,10 @@ La página se pensó para muy poco tráfico, así que las solicitudes no llevan 
 - La función se despliega desde `supabase/functions/solicitar-boleto` (`supabase functions deploy solicitar-boleto --no-verify-jwt`). Si usas otro dominio para la web, agrégalo a `ORIGENES_PERMITIDOS` en `index.ts`.
 - El secreto `TURNSTILE_SECRET_KEY` de Supabase ya no se usa: puedes borrarlo.
 
+## Panel de boletos en celular
+
+En pantallas de hasta 640 px la pestaña **Boletos** muestra tarjetas en lugar de tabla (una por fila). Cada tarjeta enseña el número y el estado (color del borde y etiqueta). Al tocarla se despliega, sin recargar, con número, vendedor, comprador y, si existen, teléfono y pago; solo entonces aparece **Editar**, que abre el mismo formulario y la misma confirmación que en escritorio. Solo hay una tarjeta abierta a la vez. Los filtros, el buscador y «Limpiar filtros» funcionan igual. En pantallas más grandes sigue la tabla de siempre.
+
 ## Publicar en GitHub Pages
 
 **Settings → Pages → Build and deployment → Source: Deploy from a branch → Branch: `main` / `(root)`**.

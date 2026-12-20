@@ -8,6 +8,8 @@ const S = {
   rol: null,            // 'admin' | 'vendedor'
   usuario: null,        // { nombre, correo }
   boletos: [], vendedores: [], tab: 'solicitudes',
+  abierto: null,        // id del boleto cuya tarjeta está desplegada (solo celular)
+  restaurarY: null,     // posición de scroll a recuperar tras repintar la lista
   f: { desde: '', hasta: '', vendedor: '', estado: '', pago: '', texto: '' },
 };
 const esAdmin = () => S.rol === 'admin';
@@ -105,6 +107,7 @@ setInterval(async () => {
 
 /* ───────────── Panel ───────────── */
 function pintarPanel() {
+  S.restaurarY = (S.tab === 'boletos' && document.querySelector('#tabla-boletos')) ? window.scrollY : null;
   const c = { Disponible: 0, 'En revisión': 0, Vendido: 0, 'No asignado': 0 };
   let cobrado = 0, porCobrar = 0;
   for (const t of S.boletos) {
@@ -245,10 +248,76 @@ function vistaBoletos() {
   );
 }
 
+/* ───────────── Boletos en celular: tarjetas desplegables ───────────── */
+const esCelular = window.matchMedia('(max-width: 640px)');
+esCelular.addEventListener('change', () => { if (S.rol && S.tab === 'boletos') repintarTabla(); });
+
+function restaurarScroll() {
+  if (S.restaurarY == null) return;
+  const y = S.restaurarY; S.restaurarY = null;
+  window.scrollTo({ top: y, behavior: 'instant' });
+}
+
+function tarjetaBoleto(t) {
+  const v = vendedorDe(t.vendedor_id);
+  const abierta = S.abierto === t.id;
+  const idDetalle = `tb-detalle-${t.id}`;
+  const fila = (clave, valor) => h('div', { class: 'tb-fila' }, h('dt', {}, clave), h('dd', {}, valor));
+
+  const cabecera = h('button', { class: 'tb-cab', type: 'button', 'aria-expanded': String(abierta), 'aria-controls': idDetalle },
+    h('span', { class: 'tb-num' }, t.nombre),
+    chipEstado(t.disponibilidad),
+    h('span', { class: 'tb-flecha', 'aria-hidden': 'true' }));
+
+  // El botón Editar vive dentro del detalle: solo se ve cuando la tarjeta está desplegada
+  const cuerpo = h('div', { class: 'tb-cuerpo' },
+    h('dl', { class: 'tb-info' },
+      fila('Número de boleto', t.nombre),
+      fila('Vendedor', v ? `${v.vendedor} (${v.abreviatura})` : 'Sin vendedor'),
+      fila('Comprador', t.cliente || 'Sin comprador'),
+      t.numero_cliente ? fila('Teléfono', t.numero_cliente) : null,
+      t.pago ? fila('Pago', t.pago) : null),
+    h('button', { class: 'btn btn-red tb-editar', type: 'button', onclick: () => editarBoleto(t) }, 'Editar'));
+
+  const detalle = h('div', { class: 'tb-detalle', id: idDetalle, role: 'region', 'aria-label': `Detalle del boleto ${t.nombre}` },
+    h('div', { class: 'tb-clip' }, cuerpo));
+
+  const tarjeta = h('li', { class: `tb${abierta ? ' abierta' : ''}`, dataset: { estado: t.disponibilidad, n: t.nombre } }, cabecera, detalle);
+  cabecera.addEventListener('click', () => alternarTarjeta(t.id, tarjeta));
+  return tarjeta;
+}
+
+// Una sola tarjeta abierta a la vez: al abrir otra, la anterior se cierra
+function alternarTarjeta(id, tarjeta) {
+  const abrir = S.abierto !== id;
+  tarjeta.parentElement.querySelectorAll('.tb.abierta').forEach((c) => {
+    c.classList.remove('abierta');
+    c.querySelector('.tb-cab').setAttribute('aria-expanded', 'false');
+  });
+  S.abierto = abrir ? id : null;
+  if (!abrir) return;
+  tarjeta.classList.add('abierta');
+  tarjeta.querySelector('.tb-cab').setAttribute('aria-expanded', 'true');
+  // Cuando termina de desplegarse, se asegura de que quede completa a la vista
+  const sinMovimiento = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => tarjeta.scrollIntoView({ block: 'nearest', behavior: sinMovimiento ? 'auto' : 'smooth' }), sinMovimiento ? 0 : 260);
+}
+
+function pintarTarjetas(caja, lista) {
+  caja.replaceChildren(
+    h('p', { class: 'contador' }, `Mostrando ${lista.length} de ${S.boletos.length} boletos`),
+    lista.length
+      ? h('ul', { class: 'tarjetas' }, lista.map((t) => tarjetaBoleto(t)))
+      : h('div', { class: 'vacio' }, 'Ningún boleto coincide con esos filtros. Cambia el rango o limpia los filtros.'),
+  );
+  restaurarScroll();
+}
+
 function repintarTabla() {
   const caja = $('#tabla-boletos');
   if (!caja) return;
   const lista = filtrar();
+  if (esCelular.matches) { pintarTarjetas(caja, lista); return; }
   const filas = lista.map((t) => {
     const v = vendedorDe(t.vendedor_id);
     return h('tr', {},
@@ -271,6 +340,7 @@ function repintarTabla() {
           h('tbody', {}, filas)))
       : h('div', { class: 'vacio' }, 'Ningún boleto coincide con esos filtros. Cambia el rango o limpia los filtros.'),
   );
+  restaurarScroll();
 }
 
 function editarBoleto(t, inicial = t.disponibilidad) {
