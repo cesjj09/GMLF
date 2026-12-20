@@ -1,5 +1,5 @@
-import { supabasePublic as supabase } from './supabase.js';
-import { EVENTO, TURNSTILE_SITE_KEY, FUNCION_SOLICITAR, SUPABASE_PUBLISHABLE_KEY } from './config.js';
+import { supabasePublic as supabase, supabase as sesion } from './supabase.js';
+import { EVENTO, FUNCION_SOLICITAR, SUPABASE_PUBLISHABLE_KEY } from './config.js';
 import { $, h, contar, dinero, pideConfirmacion, claseEstado } from './ui.js';
 
 const ESTADOS = ['Todos', 'Disponible', 'En revisión', 'Vendido', 'No asignado'];
@@ -8,6 +8,22 @@ const estado = { boletos: [], vendedores: new Map(), filtro: 'Todos', vendedor: 
 $('#d-fecha').textContent = EVENTO.fecha;
 $('#d-lugar').textContent = EVENTO.lugar;
 $('#d-precio').textContent = dinero(EVENTO.precio);
+
+/* ── ¿Quien visita es vendedor o administrador? Solo sirve para ofrecer "Vender" en sus boletos ── */
+const acceso = { rol: null, vendedorId: null };
+async function detectarSesion() {
+  try {
+    const { data: { session } } = await sesion.auth.getSession();
+    if (!session) return;
+    const adm = await sesion.from('admin').select('id').eq('id', session.user.id).maybeSingle();
+    if (adm.data) { acceso.rol = 'admin'; return; }
+    // Con RLS, un vendedor solo recibe su propia fila
+    const ven = await sesion.from('vendedor').select('id').limit(1).maybeSingle();
+    if (ven.data) { acceso.rol = 'vendedor'; acceso.vendedorId = ven.data.id; }
+  } catch { /* sin sesión: se usa como visitante */ }
+}
+const puedeVenderDirecto = (t) => !!t && t.disponibilidad === 'Disponible' &&
+  (acceso.rol === 'admin' || (acceso.rol === 'vendedor' && t.vendedor_id === acceso.vendedorId));
 
 /* ── Carga de datos (solo columnas públicas) ── */
 async function cargar() {
@@ -130,59 +146,46 @@ function abrir(t) {
     'No asignado': 'Este número aún no se ha entregado a ningún vendedor.',
   }[t.disponibilidad];
   $('#mb-solicitar').hidden = t.disponibilidad !== 'Disponible';
+  const directa = puedeVenderDirecto(t);
+  $('#mb-solicitar').textContent = directa ? 'Vender este boleto' : 'Quiero este boleto';
+  if (directa) $('#mb-ayuda').textContent = 'Este boleto es tuyo: puedes venderlo directamente, sin pasar por revisión.';
   $('#modal-boleto').showModal();
 }
 
-/* ── Solicitud de un boleto ── */
+/* ── Solicitud de un boleto (o venta directa del vendedor) ── */
 const dlgSol = $('#modal-solicitud');
 const formSol = $('#form-solicitud');
-let widgetId = null;
-let tokenCaptcha = '';
-
-function cargarTurnstile() {
-  if (window.turnstile) return Promise.resolve();
-  return new Promise((ok, mal) => {
-    const s = h('script', { src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit', async: true, defer: true });
-    s.onload = ok; s.onerror = () => mal(new Error('captcha'));
-    document.head.append(s);
-  });
-}
-
-async function prepararCaptcha() {
-  tokenCaptcha = '';
-  const caja = $('#ms-captcha');
-  caja.replaceChildren();
-  widgetId = null;
-  try {
-    await cargarTurnstile();
-    widgetId = window.turnstile.render(caja, {
-      sitekey: TURNSTILE_SITE_KEY, language: 'es', theme: 'dark',
-      callback: (t) => { tokenCaptcha = t; },
-      'expired-callback': () => { tokenCaptcha = ''; },
-      'error-callback': () => { tokenCaptcha = ''; },
-    });
-  } catch {
-    $('#ms-error').textContent = 'No se pudo cargar la verificación de seguridad. Revisa tu conexión y vuelve a intentarlo.';
-  }
-}
-
-function reiniciarCaptcha() {
-  tokenCaptcha = '';
-  if (widgetId != null && window.turnstile) window.turnstile.reset(widgetId);
-}
+let modoDirecto = false;
+const TEL_OK = /^[0-9+\-\s()]{7,20}$/;
 
 $('#mb-solicitar').addEventListener('click', () => {
-  if (!boletoActual) return;
+  if (!boletoActual || boletoActual.disponibilidad !== 'Disponible') return;
+  modoDirecto = puedeVenderDirecto(boletoActual);
   $('#modal-boleto').close();
   formSol.hidden = false; $('#ms-listo').hidden = true;
   formSol.reset(); $('#ms-error').textContent = '';
   $('#ms-num').textContent = boletoActual.nombre;
+  $('#ms-titulo').textContent = modoDirecto ? 'Vender boleto' : 'Solicitar boleto';
+  $('#ms-intro').textContent = modoDirecto
+    ? 'Registra la venta de tu boleto. Queda como Vendido de inmediato, sin pasar por revisión.'
+    : 'Déjanos tus datos. Tu vendedor revisará la solicitud y te contactará para coordinar el pago. Solo tu vendedor y el administrador verán tus datos.';
+  $('#ms-pago-campo').hidden = !modoDirecto;
+  $('label[for=ms-nombre]').textContent = modoDirecto ? 'Nombre del cliente' : 'Tu nombre completo';
+  $('label[for=ms-tel]').textContent = modoDirecto ? 'Teléfono del cliente' : 'Tu teléfono';
+  $('#ms-enviar').textContent = modoDirecto ? 'Registrar venta' : 'Enviar solicitud';
   dlgSol.showModal();
   $('#ms-nombre').focus();
-  prepararCaptcha();
 });
 $('#ms-cancelar').addEventListener('click', () => dlgSol.close());
 $('#ml-cerrar').addEventListener('click', () => dlgSol.close());
+
+function mostrarListo(titulo, numero, texto, nota) {
+  $('#ml-titulo').textContent = titulo;
+  $('#ml-num').textContent = numero;
+  $('#ml-texto').textContent = texto;
+  $('#ml-nota').textContent = nota;
+  formSol.hidden = true; $('#ms-listo').hidden = false;
+}
 
 formSol.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -190,44 +193,69 @@ formSol.addEventListener('submit', async (e) => {
   err.textContent = '';
   const nombre = $('#ms-nombre').value.trim();
   const tel = $('#ms-tel').value.trim();
-  if (nombre.length < 2) { err.textContent = 'Escribe tu nombre completo.'; $('#ms-nombre').focus(); return; }
-  if (!/^[0-9+\-\s()]{7,20}$/.test(tel)) { err.textContent = 'Escribe un teléfono válido: solo números, espacios, + y guiones.'; $('#ms-tel').focus(); return; }
-  if (!tokenCaptcha) { err.textContent = 'Completa la verificación de seguridad antes de enviar.'; return; }
+  if (nombre.length < 2) { err.textContent = 'Escribe el nombre completo.'; $('#ms-nombre').focus(); return; }
+  if (!TEL_OK.test(tel)) { err.textContent = 'Escribe un teléfono válido: solo números, espacios, + y guiones.'; $('#ms-tel').focus(); return; }
 
   const t = boletoActual;
+  const boton = $('#ms-enviar');
+  const textoBoton = boton.textContent;
+
+  /* Venta directa: el vendedor (o administrador) cierra la venta de un boleto Disponible */
+  if (modoDirecto) {
+    const pago = $('#ms-pago').value;
+    const ok = await pideConfirmacion({
+      titulo: 'Confirmar venta',
+      mensaje: `Vas a registrar la venta del boleto ${t.nombre} a nombre de ${nombre} (teléfono ${tel}), pago: ${pago}. Queda como Vendido, sin revisión. ¿Confirmar la venta?`,
+      confirmar: 'Sí, registrar venta',
+    });
+    if (!ok) return;
+    boton.disabled = true; boton.textContent = 'Guardando…';
+    try {
+      const { data, error } = await sesion.from('boleto')
+        .update({ disponibilidad: 'Vendido', pago, cliente: nombre, numero_cliente: tel })
+        .eq('id', t.id).eq('disponibilidad', 'Disponible').select('id');
+      if (error) { err.textContent = 'No se pudo registrar la venta. Revisa que tu sesión siga abierta (entra de nuevo por Acceso) e inténtalo otra vez.'; return; }
+      if (!data?.length) { err.textContent = 'Este boleto ya no está disponible. Actualizamos la lista.'; cargar(); return; }
+      mostrarListo('Venta registrada', t.nombre, `El boleto ${t.nombre} quedó Vendido a nombre de ${nombre}.`, `Forma de pago: ${pago}.`);
+      cargar();
+    } catch {
+      err.textContent = 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
+    } finally {
+      boton.disabled = false; boton.textContent = textoBoton;
+    }
+    return;
+  }
+
+  /* Solicitud del público: queda "En revisión" hasta que el vendedor la confirme */
   const ok = await pideConfirmacion({
     titulo: 'Confirmar solicitud',
     mensaje: `Vas a solicitar el boleto ${t.nombre} a nombre de ${nombre} (teléfono ${tel}). Tu vendedor lo revisará y te contactará. ¿Enviar la solicitud?`,
     confirmar: 'Sí, enviar solicitud',
   });
   if (!ok) return;
-
-  const boton = $('#ms-enviar');
   boton.disabled = true; boton.textContent = 'Enviando…';
   try {
     const r = await fetch(FUNCION_SOLICITAR, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: SUPABASE_PUBLISHABLE_KEY },
-      body: JSON.stringify({ numero: t.nombre, cliente: nombre, telefono: tel, token: tokenCaptcha }),
+      body: JSON.stringify({ numero: t.nombre, cliente: nombre, telefono: tel, sitio: $('#ms-web').value }),
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.ok) {
       err.textContent = d.mensaje || 'No se pudo enviar la solicitud. Inténtalo de nuevo en unos minutos.';
-      reiniciarCaptcha();
       if (d.error === 'no_disponible') cargar();
       return;
     }
-    $('#ml-num').textContent = t.nombre;
-    $('#ml-texto').textContent = d.vendedor
-      ? `Tu vendedor, ${d.vendedor} (${d.abreviatura}), revisará tu solicitud y te contactará al ${tel}.`
-      : `Tu vendedor revisará tu solicitud y te contactará al ${tel}.`;
-    formSol.hidden = true; $('#ms-listo').hidden = false;
+    mostrarListo('Solicitud enviada', t.nombre,
+      d.vendedor
+        ? `Tu vendedor, ${d.vendedor} (${d.abreviatura}), revisará tu solicitud y te contactará al ${tel}.`
+        : `Tu vendedor revisará tu solicitud y te contactará al ${tel}.`,
+      'El boleto queda En revisión hasta que tu vendedor lo confirme.');
     cargar();
   } catch {
     err.textContent = 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';
-    reiniciarCaptcha();
   } finally {
-    boton.disabled = false; boton.textContent = 'Enviar solicitud';
+    boton.disabled = false; boton.textContent = textoBoton;
   }
 });
 
@@ -261,5 +289,6 @@ const obs = new IntersectionObserver((es) => {
 }, { rootMargin: '-45% 0px -50% 0px' });
 ['inicio', 'boletos'].forEach((id) => obs.observe(document.getElementById(id)));
 
+detectarSesion();
 cargar();
 setInterval(() => { if (!document.hidden && !dlgSol.open) cargar(); }, 60_000);

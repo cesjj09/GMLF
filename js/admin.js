@@ -254,7 +254,9 @@ function repintarTabla() {
       h('td', { class: t.pago ? `pago-${t.pago}` : '' }, t.pago || '—'),
       h('td', {}, t.cliente || '—'),
       h('td', {}, t.numero_cliente || '—'),
-      h('td', { class: 'acciones' }, h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => editarBoleto(t) }, 'Editar')),
+      h('td', { class: 'acciones' },
+        t.disponibilidad === 'Disponible' ? h('button', { class: 'btn btn-red btn-sm', type: 'button', onclick: () => editarBoleto(t, 'Vendido') }, 'Vender') : null,
+        h('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: () => editarBoleto(t) }, 'Editar')),
     );
   });
   caja.replaceChildren(
@@ -267,13 +269,13 @@ function repintarTabla() {
   );
 }
 
-function editarBoleto(t) {
+function editarBoleto(t, inicial = t.disponibilidad) {
   const sinVendedor = t.vendedor_id == null;
   const v = vendedorDe(t.vendedor_id);
   const err = h('p', { class: 'err', role: 'alert' });
 
   const radio = (valor) => h('label', {},
-    h('input', { type: 'radio', name: 'estado', value: valor, checked: t.disponibilidad === valor, disabled: sinVendedor, onchange: alternar }),
+    h('input', { type: 'radio', name: 'estado', value: valor, checked: inicial === valor, disabled: sinVendedor, onchange: alternar }),
     h('span', {}, valor));
 
   const pago = h('select', { id: 'e-pago', name: 'pago' },

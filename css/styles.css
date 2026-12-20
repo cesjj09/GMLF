@@ -256,7 +256,7 @@ th { position: sticky; top: 0; background: var(--ink-3); font-size: .85rem; colo
 tbody tr:hover { background: #151517; }
 td.num { font-family: var(--f-display); font-weight: 800; font-size: 1.4rem; }
 td.acciones { text-align: right; display: flex; gap: .4rem; justify-content: flex-end; }
-.captcha { min-height: 65px; }
+.trampa { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .exito { display: grid; gap: .75rem; }
 .exito h2 { color: var(--ok); }
 .pago-Pendiente { color: #ffd166; font-weight: 700; }

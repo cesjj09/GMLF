@@ -1,8 +1,9 @@
 // Edge Function pública: recibe la solicitud de un boleto desde la web.
-// 1) valida el formato, 2) verifica el Captcha de Cloudflare Turnstile en el servidor,
-// 3) llama a public.solicitar_boleto (solo ejecutable con service_role).
-// Secretos requeridos (se guardan en Supabase, NUNCA en el repo): TURNSTILE_SECRET_KEY.
-// SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase automáticamente.
+// Sin Captcha: la protección está en la base de datos (public.solicitar_boleto):
+//   - solo se reserva un boleto "Disponible"
+//   - máximo 5 solicitudes por teléfono y 15 en 10 minutos entre todos
+// Además aquí se valida el formato, el origen del sitio y un campo trampa para bots.
+// SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase automáticamente (no hay secretos en el repo).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const ORIGENES_PERMITIDOS = [
@@ -16,11 +17,10 @@ const ERRORES: Record<string, [number, string]> = {
   numero_invalido: [400, 'El número de boleto no es válido.'],
   nombre_invalido: [400, 'Escribe tu nombre completo (entre 2 y 80 letras).'],
   telefono_invalido: [400, 'Escribe un teléfono válido (solo números, espacios, + y guiones).'],
-  captcha_fallido: [403, 'No pudimos verificar que eres una persona. Inténtalo de nuevo.'],
   no_disponible: [409, 'Este boleto ya no está disponible. Elige otro.'],
   limite_solicitudes: [429, 'Ya tienes 5 solicitudes en revisión con este teléfono. Espera a que tu vendedor las revise.'],
+  demasiadas_solicitudes: [429, 'Hay muchas solicitudes en este momento. Inténtalo de nuevo en unos minutos.'],
   origen: [403, 'Este sitio no está autorizado para enviar solicitudes. Avisa al administrador.'],
-  captcha_no_configurado: [500, 'El servicio no está configurado todavía. Avisa al administrador.'],
   error: [500, 'No se pudo enviar la solicitud. Inténtalo de nuevo en unos minutos.'],
 };
 
@@ -35,9 +35,9 @@ Deno.serve(async (req) => {
   };
   const responder = (cuerpo: unknown, status = 200) =>
     new Response(JSON.stringify(cuerpo), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
-  const fallo = (clave: string, detalle?: unknown) => {
+  const fallo = (clave: string) => {
     const [status, mensaje] = ERRORES[clave] ?? ERRORES.error;
-    return responder({ ok: false, error: clave, mensaje, detalle }, status);
+    return responder({ ok: false, error: clave, mensaje }, status);
   };
 
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
@@ -53,30 +53,19 @@ Deno.serve(async (req) => {
     return fallo('error');
   }
 
+  // Campo trampa: las personas no lo ven ni lo llenan; muchos bots sí.
+  if (typeof cuerpo.sitio === 'string' && cuerpo.sitio.trim() !== '') {
+    console.error('campo trampa lleno');
+    return fallo('error');
+  }
+
   const numero = Number(cuerpo.numero);
   const cliente = typeof cuerpo.cliente === 'string' ? cuerpo.cliente.trim() : '';
   const telefono = typeof cuerpo.telefono === 'string' ? cuerpo.telefono.trim() : '';
-  const token = typeof cuerpo.token === 'string' ? cuerpo.token : '';
 
   if (!Number.isInteger(numero) || numero < 1 || numero > 250) return fallo('numero_invalido');
   if (cliente.length < 2 || cliente.length > 80) return fallo('nombre_invalido');
   if (!/^[0-9+\-\s()]{7,20}$/.test(telefono)) return fallo('telefono_invalido');
-
-  // Captcha (Cloudflare Turnstile), verificado en el servidor
-  const secreto = Deno.env.get('TURNSTILE_SECRET_KEY');
-  if (!secreto) return fallo('captcha_no_configurado');
-  if (!token || token.length > 2048) return fallo('captcha_fallido');
-  try {
-    const form = new URLSearchParams({ secret: secreto, response: token });
-    const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-    if (ip) form.set('remoteip', ip);
-    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
-    const v = await r.json();
-    if (!v.success) { console.error('turnstile rechazado:', JSON.stringify(v['error-codes'] ?? [])); return fallo('captcha_fallido', v['error-codes'] ?? []); }
-  } catch (e) {
-    console.error('turnstile no respondió:', String(e));
-    return fallo('error');
-  }
 
   const supabase = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false },

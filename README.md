@@ -13,7 +13,7 @@ La venta de cada boleto se hace de forma privada: la web solo guarda el registro
 |---|---|---|
 | Web | HTML + CSS + JavaScript (módulos ES), sin compilar | Funciona tal cual en GitHub Pages |
 | Datos y login | [Supabase](https://supabase.com) (PostgreSQL + Auth + RLS) | Base de datos real, contraseñas cifradas y permisos por fila |
-| Solicitudes públicas | Supabase Edge Function + Cloudflare Turnstile (captcha) | El público escribe solo a través de una función que verifica el captcha |
+| Solicitudes públicas | Supabase Edge Function + límites en la base de datos | El público escribe solo a través de una función, sin Captcha, con límites anti-abuso |
 | Tipografías | Big Shoulders Display y Barlow, alojadas en `assets/fonts` (licencia OFL) | Sin depender de servicios externos |
 
 ## Estructura
@@ -27,7 +27,8 @@ js/public.js      Lógica de la página pública
 js/admin.js       Lógica del panel (login, boletos, vendedores)
 supabase/schema.sql   Esquema inicial, reglas, seguridad (RLS) y datos de prueba
 supabase/002_solicitudes.sql   Estado «En revisión», acceso de vendedores y función de solicitud
-supabase/functions/solicitar-boleto/   Edge Function que verifica el captcha
+supabase/003_sin_captcha.sql   Límites anti-abuso de las solicitudes (sin Captcha)
+supabase/functions/solicitar-boleto/   Edge Function que recibe las solicitudes
 assets/           Logo, favicon y tipografías
 ```
 
@@ -53,13 +54,18 @@ Reglas que aplica la propia base de datos (no solo la web):
 | En revisión | Alguien lo solicitó; su vendedor debe confirmarlo o rechazarlo. No vence solo |
 | Vendido | Venta cerrada, con forma de pago |
 
-**Flujo:** visitante solicita (nombre y teléfono + captcha + ventana de confirmar) → *En revisión* → el vendedor contacta y cobra → **Confirmar y cerrar venta** (*Vendido*) o **Rechazar** (vuelve a *Disponible* y se borran los datos del cliente). Cada cambio en el panel pide confirmación antes de guardarse.
+**Solo se puede reservar un boleto *Disponible*.** Los *No asignado*, *En revisión* y *Vendido* no se pueden pedir (lo impide la propia base de datos, no solo la web).
+
+**Flujo:** visitante solicita (nombre y teléfono + ventana de confirmar) → *En revisión* → el vendedor contacta y cobra → **Confirmar y cerrar venta** (*Vendido*) o **Rechazar** (vuelve a *Disponible* y se borran los datos del cliente). Cada cambio en el panel pide confirmación antes de guardarse.
+
+**Venta directa:** si un **vendedor** con la sesión iniciada abre un boleto **suyo** y *Disponible* (en la página pública o con el botón **Vender** del panel), lo registra como *Vendido* de inmediato, sin pasar por *En revisión*. Un vendedor no puede vender boletos de otro vendedor ni boletos *No asignado*. El administrador puede vender cualquiera.
 
 ## Seguridad
 
 - Las contraseñas **no se guardan en tablas propias**: las gestiona Supabase Auth (cifradas). La tabla `admin` solo guarda nombre y correo.
 - El público solo puede leer número, estado y vendedor del boleto. **No** puede leer nombres ni teléfonos de clientes, ni teléfonos ni correos de vendedores.
-- El público no escribe directamente en la base: solo puede pedir un boleto mediante la Edge Function, que verifica el captcha, limita a 5 solicitudes por teléfono y evita que dos personas aparten el mismo boleto.
+- El público no escribe directamente en la base: solo puede pedir un boleto mediante la Edge Function. Como no hay Captcha, la base de datos limita el abuso: máximo **5 solicitudes por teléfono** (sin importar cómo lo escriban) y **15 solicitudes en 10 minutos** entre todos; además hay un campo trampa para bots y la función solo acepta peticiones desde tu sitio. Dos personas no pueden apartar el mismo boleto.
+- Un boleto *En revisión* no vence solo: si alguien aparta boletos sin intención de comprar, el vendedor o el administrador lo **rechaza** y vuelve a *Disponible*.
 - Un **vendedor** solo ve y modifica los boletos de su rango, y solo puede cambiar estado, pago y datos del cliente (nunca el número ni el vendedor). El vendedor se reconoce por el correo registrado en su ficha.
 - Los administradores (tabla `admin`) pueden gestionar todo.
 - La página pública usa un cliente sin sesión, así nunca muestra datos privados aunque hayas iniciado sesión en el mismo navegador.
@@ -87,14 +93,13 @@ Recomendado: en **Authentication → Sign In / Providers**, desactiva *Allow new
 2. En Supabase: **Authentication → Users → Add user** con ese mismo correo y una contraseña (marca *Auto Confirm User*). Pásale el correo y la contraseña.
 3. El vendedor entra en `admin.html` y ve solo sus solicitudes y boletos.
 
-## Captcha (Cloudflare Turnstile)
+## Solicitudes sin Captcha
 
-1. Crea un sitio en [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) (gratis). Agrega el dominio `cesjj09.github.io`.
-2. Copia la **Site Key** en `js/config.js` (`TURNSTILE_SITE_KEY`). Es pública.
-3. Guarda la **Secret Key** en Supabase: **Edge Functions → Secrets → `TURNSTILE_SECRET_KEY`**. **Nunca** la pongas en el repo.
-4. Mientras uses las claves de prueba de Cloudflare (`1x00000000000000000000AA` y `1x0000000000000000000000000000000AA`), el captcha **siempre aprueba**: sirve para probar, pero no protege.
-
-La función se despliega desde `supabase/functions/solicitar-boleto` (`supabase functions deploy solicitar-boleto --no-verify-jwt`). Si usas otro dominio para la web, agrégalo a `ORIGENES_PERMITIDOS` en `index.ts`.
+La página se pensó para muy poco tráfico, así que las solicitudes no llevan Captcha. Si algún día hay abuso:
+- Rechaza las solicitudes falsas desde la pestaña **Solicitudes** (el boleto vuelve a *Disponible*).
+- Puedes bajar los límites en `supabase/003_sin_captcha.sql` (función `solicitar_boleto`, líneas de `limite_solicitudes` y `demasiadas_solicitudes`) y volver a aplicarlo.
+- La función se despliega desde `supabase/functions/solicitar-boleto` (`supabase functions deploy solicitar-boleto --no-verify-jwt`). Si usas otro dominio para la web, agrégalo a `ORIGENES_PERMITIDOS` en `index.ts`.
+- El secreto `TURNSTILE_SECRET_KEY` de Supabase ya no se usa: puedes borrarlo.
 
 ## Publicar en GitHub Pages
 

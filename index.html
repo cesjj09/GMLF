@@ -116,12 +116,14 @@
     <form class="modal-body" id="form-solicitud" novalidate>
       <h2 id="ms-titulo">Solicitar boleto</h2>
       <div class="num-grande" id="ms-num">0</div>
-      <p class="nota">Déjanos tus datos. Tu vendedor revisará la solicitud y te contactará para coordinar el pago. Solo tu vendedor y el administrador verán tus datos.</p>
+      <p class="nota" id="ms-intro">Déjanos tus datos. Tu vendedor revisará la solicitud y te contactará para coordinar el pago. Solo tu vendedor y el administrador verán tus datos.</p>
       <div class="campo"><label for="ms-nombre">Tu nombre completo</label>
         <input id="ms-nombre" name="nombre" type="text" maxlength="80" autocomplete="name" required></div>
       <div class="campo"><label for="ms-tel">Tu teléfono</label>
         <input id="ms-tel" name="tel" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="Ej. 9999-9999" required></div>
-      <div class="captcha" id="ms-captcha"></div>
+      <div class="campo" id="ms-pago-campo" hidden><label for="ms-pago">Forma de pago</label>
+        <select id="ms-pago"><option value="Efectivo">Efectivo</option><option value="Transferencia">Transferencia</option><option value="Pendiente">Pendiente</option></select></div>
+      <div class="trampa" aria-hidden="true"><label>No llenes este campo<input id="ms-web" name="web" type="text" tabindex="-1" autocomplete="off"></label></div>
       <p class="err" id="ms-error" role="alert"></p>
       <div class="modal-actions">
         <button class="btn btn-ghost" type="button" id="ms-cancelar">Cancelar</button>
@@ -129,10 +131,10 @@
       </div>
     </form>
     <div class="modal-body exito" id="ms-listo" hidden>
-      <h2>Solicitud enviada</h2>
+      <h2 id="ml-titulo">Solicitud enviada</h2>
       <div class="num-grande" id="ml-num">0</div>
       <p id="ml-texto"></p>
-      <p class="nota">El boleto queda <b>En revisión</b> hasta que tu vendedor lo confirme.</p>
+      <p class="nota" id="ml-nota">El boleto queda <b>En revisión</b> hasta que tu vendedor lo confirme.</p>
       <div class="modal-actions"><button class="btn btn-red" type="button" id="ml-cerrar">Listo</button></div>
     </div>
   </dialog>
