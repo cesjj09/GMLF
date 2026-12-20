@@ -144,7 +144,7 @@ function vistaSolicitudes() {
     const v = vendedorDe(t.vendedor_id);
     return h('tr', {},
       h('td', { class: 'num' }, t.nombre),
-      h('td', {}, v ? v.abreviatura : '—'),
+      h('td', {}, v ? v.abreviatura : h('span', { class: 'estado-chip estado-No-asignado' }, 'Sin vendedor')),
       h('td', {}, t.cliente || '—'),
       h('td', {}, t.numero_cliente ? h('a', { class: 'tel', href: `tel:${soloDigitos(t.numero_cliente)}` }, t.numero_cliente) : '—'),
       h('td', { class: 'acciones' },
@@ -153,7 +153,8 @@ function vistaSolicitudes() {
     );
   });
   return h('div', {},
-    h('p', { class: 'contador' }, `${lista.length} ${lista.length === 1 ? 'solicitud espera' : 'solicitudes esperan'} tu revisión. Contacta al cliente, cobra y luego confirma la venta.`),
+    h('p', { class: 'contador' }, `${lista.length} ${lista.length === 1 ? 'solicitud espera' : 'solicitudes esperan'} tu revisión. Contacta al cliente, cobra y luego confirma la venta.`,
+      lista.some((t) => t.vendedor_id == null) ? ' Las marcadas «Sin vendedor» son de números aún no asignados: solo el administrador puede aprobarlas.' : ''),
     h('div', { class: 'tabla-caja' }, h('table', {},
       h('thead', {}, h('tr', {}, ['Boleto', 'Vendedor', 'Cliente', 'Teléfono', ''].map((x) => h('th', { scope: 'col' }, x)))),
       h('tbody', {}, filas))),
@@ -184,6 +185,7 @@ function confirmarVenta(t) {
     h('h2', {}, `Cerrar venta del boleto ${t.nombre}`),
     h('p', {}, `Cliente: ${t.cliente}${t.numero_cliente ? ` (${t.numero_cliente})` : ''}. Valor: ${dinero(EVENTO.precio)}.`),
     h('p', { class: 'nota' }, 'Al confirmar, el boleto queda como Vendido. Elige cómo pagó el cliente; si aún no pagó, deja «Pendiente».'),
+    t.vendedor_id == null ? h('p', { class: 'nota' }, 'Este boleto no tiene vendedor: la venta queda registrada a nombre del administrador.') : null,
     h('div', { class: 'campo' }, h('label', { for: 'cv-pago' }, 'Forma de pago'), pago),
     err,
     h('div', { class: 'modal-actions' }, h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), guardar),
@@ -195,13 +197,15 @@ function confirmarVenta(t) {
 }
 
 async function rechazarSolicitud(t) {
+  // Un boleto sin vendedor no puede quedar "Disponible": vuelve a "No asignado"
+  const vuelveA = t.vendedor_id == null ? 'No asignado' : 'Disponible';
   const ok = await pideConfirmacion({
     titulo: 'Rechazar solicitud',
-    mensaje: `El boleto ${t.nombre} volverá a estar Disponible y se borrarán los datos de ${t.cliente}. ¿Rechazar la solicitud?`,
+    mensaje: `El boleto ${t.nombre} volverá a estar ${vuelveA} y se borrarán los datos de ${t.cliente}. ¿Rechazar la solicitud?`,
     confirmar: 'Sí, rechazar', peligro: true,
   });
   if (!ok) return;
-  await cambiarSolicitud(t, { disponibilidad: 'Disponible', cliente: null, numero_cliente: null, pago: null }, `Solicitud del boleto ${t.nombre} rechazada`);
+  await cambiarSolicitud(t, { disponibilidad: vuelveA, cliente: null, numero_cliente: null, pago: null }, `Solicitud del boleto ${t.nombre} rechazada`);
 }
 
 /* ───────────── Boletos ───────────── */
@@ -328,7 +332,9 @@ function editarBoleto(t, inicial = t.disponibilidad) {
     } },
     h('h2', {}, `Boleto ${t.nombre}`),
     h('p', { class: 'nota' }, v ? `Vendedor: ${v.vendedor} (${v.abreviatura})` : 'Este boleto aún no tiene vendedor.'),
-    sinVendedor ? h('p', { class: 'nota' }, 'Para poder venderlo, primero asígnalo a un vendedor en la pestaña Vendedores (el rango del vendedor lo incluye).') : null,
+    sinVendedor ? h('p', { class: 'nota' }, t.disponibilidad === 'En revisión'
+      ? 'Este boleto no tiene vendedor y alguien lo solicitó: apruébalo o recházalo en la pestaña Solicitudes.'
+      : 'Para poder venderlo, primero asígnalo a un vendedor en la pestaña Vendedores (el rango del vendedor lo incluye).') : null,
     h('fieldset', { style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'sr-only' }, 'Estado'),
       h('div', { class: 'radios' }, radio('Disponible'), radio('En revisión'), radio('Vendido'))),
     detalle, err,

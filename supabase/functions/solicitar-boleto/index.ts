@@ -1,6 +1,6 @@
 // Edge Function pública: recibe la solicitud de un boleto desde la web.
 // Sin Captcha: la protección está en la base de datos (public.solicitar_boleto):
-//   - solo se reserva un boleto "Disponible"
+//   - solo se reservan boletos "Disponible" o "No asignado" (estos últimos los aprueba solo el administrador)
 //   - máximo 5 solicitudes por teléfono y 15 en 10 minutos entre todos
 // Además aquí se valida el formato, el origen del sitio y un campo trampa para bots.
 // SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los inyecta Supabase automáticamente (no hay secretos en el repo).

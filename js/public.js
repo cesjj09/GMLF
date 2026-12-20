@@ -141,11 +141,11 @@ function abrir(t) {
   $('#mb-vendedor').textContent = v ? `Vendedor: ${v.vendedor} (${v.abreviatura})` : 'Todavía no tiene vendedor asignado.';
   $('#mb-ayuda').textContent = {
     Disponible: `Está libre y cuesta ${dinero(EVENTO.precio)}. Puedes solicitarlo y tu vendedor te contactará.`,
-    'En revisión': 'Alguien ya lo solicitó y su vendedor lo está revisando. Si no se confirma, volverá a estar disponible.',
+    'En revisión': 'Alguien ya lo solicitó y está en revisión. Si no se confirma, volverá a estar libre.',
     Vendido: 'Este número ya fue vendido.',
-    'No asignado': 'Este número aún no se ha entregado a ningún vendedor.',
+    'No asignado': `Este número todavía no tiene vendedor, pero puedes solicitarlo (${dinero(EVENTO.precio)}). El administrador revisará tu solicitud y te contactará.`,
   }[t.disponibilidad];
-  $('#mb-solicitar').hidden = t.disponibilidad !== 'Disponible';
+  $('#mb-solicitar').hidden = !['Disponible', 'No asignado'].includes(t.disponibilidad);
   const directa = puedeVenderDirecto(t);
   $('#mb-solicitar').textContent = directa ? 'Vender este boleto' : 'Quiero este boleto';
   if (directa) $('#mb-ayuda').textContent = 'Este boleto es tuyo: puedes venderlo directamente, sin pasar por revisión.';
@@ -159,7 +159,7 @@ let modoDirecto = false;
 const TEL_OK = /^[0-9+\-\s()]{7,20}$/;
 
 $('#mb-solicitar').addEventListener('click', () => {
-  if (!boletoActual || boletoActual.disponibilidad !== 'Disponible') return;
+  if (!boletoActual || !['Disponible', 'No asignado'].includes(boletoActual.disponibilidad)) return;
   modoDirecto = puedeVenderDirecto(boletoActual);
   $('#modal-boleto').close();
   formSol.hidden = false; $('#ms-listo').hidden = true;
@@ -168,7 +168,9 @@ $('#mb-solicitar').addEventListener('click', () => {
   $('#ms-titulo').textContent = modoDirecto ? 'Vender boleto' : 'Solicitar boleto';
   $('#ms-intro').textContent = modoDirecto
     ? 'Registra la venta de tu boleto. Queda como Vendido de inmediato, sin pasar por revisión.'
-    : 'Déjanos tus datos. Tu vendedor revisará la solicitud y te contactará para coordinar el pago. Solo tu vendedor y el administrador verán tus datos.';
+    : boletoActual.disponibilidad === 'No asignado'
+      ? 'Este número todavía no tiene vendedor. Déjanos tus datos: el administrador revisará la solicitud y te contactará para coordinar el pago. Solo el administrador verá tus datos.'
+      : 'Déjanos tus datos. Tu vendedor revisará la solicitud y te contactará para coordinar el pago. Solo tu vendedor y el administrador verán tus datos.';
   $('#ms-pago-campo').hidden = !modoDirecto;
   $('label[for=ms-nombre]').textContent = modoDirecto ? 'Nombre del cliente' : 'Tu nombre completo';
   $('label[for=ms-tel]').textContent = modoDirecto ? 'Teléfono del cliente' : 'Tu teléfono';
@@ -226,10 +228,10 @@ formSol.addEventListener('submit', async (e) => {
     return;
   }
 
-  /* Solicitud del público: queda "En revisión" hasta que el vendedor la confirme */
+  /* Solicitud del público: queda "En revisión" hasta que la confirme su vendedor (o el administrador, si no tiene vendedor) */
   const ok = await pideConfirmacion({
     titulo: 'Confirmar solicitud',
-    mensaje: `Vas a solicitar el boleto ${t.nombre} a nombre de ${nombre} (teléfono ${tel}). Tu vendedor lo revisará y te contactará. ¿Enviar la solicitud?`,
+    mensaje: `Vas a solicitar el boleto ${t.nombre} a nombre de ${nombre} (teléfono ${tel}). ${t.disponibilidad === 'No asignado' ? 'El administrador' : 'Tu vendedor'} lo revisará y te contactará. ¿Enviar la solicitud?`,
     confirmar: 'Sí, enviar solicitud',
   });
   if (!ok) return;
@@ -249,8 +251,8 @@ formSol.addEventListener('submit', async (e) => {
     mostrarListo('Solicitud enviada', t.nombre,
       d.vendedor
         ? `Tu vendedor, ${d.vendedor} (${d.abreviatura}), revisará tu solicitud y te contactará al ${tel}.`
-        : `Tu vendedor revisará tu solicitud y te contactará al ${tel}.`,
-      'El boleto queda En revisión hasta que tu vendedor lo confirme.');
+        : `El administrador revisará tu solicitud y te contactará al ${tel}.`,
+      d.vendedor ? 'El boleto queda En revisión hasta que tu vendedor lo confirme.' : 'El boleto queda En revisión hasta que el administrador lo confirme.');
     cargar();
   } catch {
     err.textContent = 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.';

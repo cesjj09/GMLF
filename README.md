@@ -28,6 +28,7 @@ js/admin.js       Lógica del panel (login, boletos, vendedores)
 supabase/schema.sql   Esquema inicial, reglas, seguridad (RLS) y datos de prueba
 supabase/002_solicitudes.sql   Estado «En revisión», acceso de vendedores y función de solicitud
 supabase/003_sin_captcha.sql   Límites anti-abuso de las solicitudes (sin Captcha)
+supabase/004_solicitar_sin_asignar.sql   Permite solicitar boletos sin vendedor (los aprueba solo el administrador)
 supabase/functions/solicitar-boleto/   Edge Function que recibe las solicitudes
 assets/           Logo, favicon y tipografías
 ```
@@ -49,12 +50,14 @@ Reglas que aplica la propia base de datos (no solo la web):
 
 | Estado | Significado |
 |---|---|
-| No asignado | Todavía no pertenece a ningún vendedor |
+| No asignado | Todavía no pertenece a ningún vendedor. También se puede solicitar: lo aprueba solo el administrador |
 | Disponible | Tiene vendedor y se puede solicitar |
 | En revisión | Alguien lo solicitó; su vendedor debe confirmarlo o rechazarlo. No vence solo |
 | Vendido | Venta cerrada, con forma de pago |
 
-**Solo se puede reservar un boleto *Disponible*.** Los *No asignado*, *En revisión* y *Vendido* no se pueden pedir (lo impide la propia base de datos, no solo la web).
+**Solo se pueden solicitar boletos *Disponible* o *No asignado*.** Los *En revisión* y *Vendido* no se pueden pedir (lo impide la propia base de datos, no solo la web).
+
+**Boletos sin vendedor (*No asignado*):** el público los puede solicitar igual. Esas solicitudes **solo las ve, aprueba o rechaza un administrador** (los vendedores no las ven ni pueden tocarlas) y aparecen en la pestaña *Solicitudes* marcadas como «Sin vendedor». Si se rechazan, el boleto vuelve a *No asignado*; si se aprueban, queda *Vendido* sin vendedor y no cuenta para ningún vendedor.
 
 **Flujo:** visitante solicita (nombre y teléfono + ventana de confirmar) → *En revisión* → el vendedor contacta y cobra → **Confirmar y cerrar venta** (*Vendido*) o **Rechazar** (vuelve a *Disponible* y se borran los datos del cliente). Cada cambio en el panel pide confirmación antes de guardarse.
 
@@ -66,7 +69,7 @@ Reglas que aplica la propia base de datos (no solo la web):
 - El público solo puede leer número, estado y vendedor del boleto. **No** puede leer nombres ni teléfonos de clientes, ni teléfonos ni correos de vendedores.
 - El público no escribe directamente en la base: solo puede pedir un boleto mediante la Edge Function. Como no hay Captcha, la base de datos limita el abuso: máximo **5 solicitudes por teléfono** (sin importar cómo lo escriban) y **15 solicitudes en 10 minutos** entre todos; además hay un campo trampa para bots y la función solo acepta peticiones desde tu sitio. Dos personas no pueden apartar el mismo boleto.
 - Un boleto *En revisión* no vence solo: si alguien aparta boletos sin intención de comprar, el vendedor o el administrador lo **rechaza** y vuelve a *Disponible*.
-- Un **vendedor** solo ve y modifica los boletos de su rango, y solo puede cambiar estado, pago y datos del cliente (nunca el número ni el vendedor). El vendedor se reconoce por el correo registrado en su ficha.
+- Un **vendedor** solo ve y modifica los boletos de su rango (nunca los boletos sin vendedor), y solo puede cambiar estado, pago y datos del cliente (nunca el número ni el vendedor). El vendedor se reconoce por el correo registrado en su ficha.
 - Los administradores (tabla `admin`) pueden gestionar todo.
 - La página pública usa un cliente sin sesión, así nunca muestra datos privados aunque hayas iniciado sesión en el mismo navegador.
 - `js/config.js` contiene la clave **publishable** (pública por diseño; la protege RLS). **Nunca** subas la clave `service_role`/`secret` ni la contraseña de la base de datos. El `.gitignore` bloquea los archivos `.env`.
