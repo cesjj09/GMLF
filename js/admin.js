@@ -377,13 +377,20 @@ function repintarTabla() {
 }
 
 function editarBoleto(t, inicial = t.disponibilidad) {
-  const sinVendedor = t.vendedor_id == null;
+  const admin = esAdmin();
   const v = vendedorDe(t.vendedor_id);
   const err = h('p', { class: 'err', role: 'alert' });
 
   const radio = (valor) => h('label', {},
-    h('input', { type: 'radio', name: 'estado', value: valor, checked: inicial === valor, disabled: sinVendedor, onchange: alternar }),
+    h('input', { type: 'radio', name: 'estado', value: valor, checked: inicial === valor, onchange: alternar }),
     h('span', {}, valor));
+
+  // Solo el administrador puede asignar o cambiar el vendedor (aunque el número quede fuera de su rango)
+  const selVend = h('select', { id: 'e-vend', name: 'vendedor', onchange: alternar },
+    h('option', { value: '' }, 'Sin vendedor'),
+    S.vendedores.map((x) => h('option', { value: String(x.id), selected: x.id === t.vendedor_id }, `${x.vendedor} (${x.abreviatura}) · ${x.rango_inicio} al ${x.rango_fin}`)));
+  const avisoRango = h('p', { class: 'nota', style: 'margin:0' });
+  const campoVend = h('div', { class: 'campo' }, h('label', { for: 'e-vend' }, 'Vendedor'), selVend, avisoRango);
 
   const pago = h('select', { id: 'e-pago', name: 'pago' },
     ['Pendiente', 'Efectivo', 'Transferencia'].map((p) => h('option', { value: p, selected: (t.pago || 'Pendiente') === p }, p)));
@@ -394,12 +401,17 @@ function editarBoleto(t, inicial = t.disponibilidad) {
   const campoTel = h('div', { class: 'campo' }, h('label', { for: 'e-tel' }, 'Teléfono del cliente (opcional)'), tel);
   const detalle = h('div', { style: 'display:grid;gap:1rem' }, campoPago, campoCli, campoTel);
 
-  const guardar = h('button', { class: 'btn btn-red', type: 'submit', disabled: sinVendedor }, 'Guardar cambios');
+  const guardar = h('button', { class: 'btn btn-red', type: 'submit' }, 'Guardar cambios');
 
   function alternar() {
     const e = form.estado.value;
-    detalle.hidden = e === 'Disponible';
+    detalle.hidden = e === 'Disponible' || e === 'No asignado' || e === '';
     campoPago.hidden = e !== 'Vendido';
+    if (!admin) return;
+    selVend.disabled = e === 'No asignado';
+    const sel = S.vendedores.find((x) => String(x.id) === selVend.value);
+    avisoRango.textContent = e === 'No asignado' ? 'Un boleto «No asignado» no tiene vendedor.'
+      : sel && (t.nombre < sel.rango_inicio || t.nombre > sel.rango_fin) ? `El boleto ${t.nombre} está fuera del rango de ${sel.abreviatura} (${sel.rango_inicio} al ${sel.rango_fin}); se le asignará igual.` : '';
   }
 
   const form = h('form', { class: 'modal-body', method: 'dialog',
@@ -407,22 +419,30 @@ function editarBoleto(t, inicial = t.disponibilidad) {
       e.preventDefault();
       err.textContent = '';
       const nuevo = form.estado.value;
-      const conCliente = nuevo !== 'Disponible';
+      if (!nuevo) { err.textContent = 'Elige un estado para el boleto.'; return; }
+      const conCliente = nuevo === 'En revisión' || nuevo === 'Vendido';
       const cambios = {
         disponibilidad: nuevo,
         pago: nuevo === 'Vendido' ? pago.value : null,
         cliente: conCliente ? cliente.value.trim() : null,
         numero_cliente: conCliente ? (tel.value.trim() || null) : null,
       };
+      if (admin) {
+        cambios.vendedor_id = nuevo === 'No asignado' ? null : (selVend.value ? Number(selVend.value) : null);
+        if (nuevo === 'Disponible' && cambios.vendedor_id == null) { err.textContent = 'Un boleto Disponible necesita vendedor. Elige uno, o cambia el estado.'; selVend.focus(); return; }
+      }
       if (conCliente && !cambios.cliente) { err.textContent = 'Escribe el nombre del cliente.'; cliente.focus(); return; }
       if (cambios.numero_cliente && !TEL_OK.test(cambios.numero_cliente)) { err.textContent = 'El teléfono solo puede llevar números, espacios, + y guiones (mínimo 7 dígitos).'; tel.focus(); return; }
-      if (nuevo === t.disponibilidad && cambios.cliente === t.cliente && cambios.numero_cliente === t.numero_cliente && cambios.pago === t.pago) {
+      if (nuevo === t.disponibilidad && cambios.cliente === t.cliente && cambios.numero_cliente === t.numero_cliente && cambios.pago === t.pago && (!admin || cambios.vendedor_id === t.vendedor_id)) {
         err.textContent = 'No hiciste ningún cambio.'; return;
       }
       const borra = !conCliente && (t.cliente || t.numero_cliente);
+      const nv = admin ? vendedorDe(cambios.vendedor_id) : null;
+      const cambioVend = admin && cambios.vendedor_id !== t.vendedor_id
+        ? ` Vendedor: ${v ? v.abreviatura : 'sin vendedor'} → ${nv ? nv.abreviatura : 'sin vendedor'}.` : '';
       const ok = await pideConfirmacion({
         titulo: 'Confirmar cambio',
-        mensaje: `Boleto ${t.nombre}: de «${t.disponibilidad}» a «${nuevo}».${borra ? ` Se borrarán los datos de ${t.cliente}.` : ''} ¿Guardar el cambio?`,
+        mensaje: `Boleto ${t.nombre}: de «${t.disponibilidad}» a «${nuevo}».${cambioVend}${borra ? ` Se borrarán los datos de ${t.cliente}.` : ''} ¿Guardar el cambio?`,
         confirmar: 'Sí, guardar',
       });
       if (!ok) return;
@@ -434,12 +454,10 @@ function editarBoleto(t, inicial = t.disponibilidad) {
       aviso(`Boleto ${t.nombre} guardado`);
     } },
     h('h2', {}, `Boleto ${t.nombre}`),
-    h('p', { class: 'nota' }, v ? `Vendedor: ${v.vendedor} (${v.abreviatura})` : 'Este boleto aún no tiene vendedor.'),
-    sinVendedor ? h('p', { class: 'nota' }, t.disponibilidad === 'En revisión'
-      ? 'Este boleto no tiene vendedor y alguien lo solicitó: apruébalo o recházalo en la pestaña Solicitudes.'
-      : 'Para poder venderlo, primero asígnalo a un vendedor en la pestaña Vendedores (el rango del vendedor lo incluye).') : null,
+    admin ? null : h('p', { class: 'nota' }, v ? `Vendedor: ${v.vendedor} (${v.abreviatura})` : 'Este boleto aún no tiene vendedor.'),
+    admin ? campoVend : null,
     h('fieldset', { style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'sr-only' }, 'Estado'),
-      h('div', { class: 'radios' }, radio('Disponible'), radio('En revisión'), radio('Vendido'))),
+      h('div', { class: 'radios' }, radio('Disponible'), radio('En revisión'), radio('Vendido'), admin ? radio('No asignado') : null)),
     detalle, err,
     h('div', { class: 'modal-actions' },
       h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => dlg.close() }, 'Cancelar'), guardar),
@@ -447,7 +465,7 @@ function editarBoleto(t, inicial = t.disponibilidad) {
   const dlg = h('dialog', { class: 'modal modal-lg' }, form);
   dlg.addEventListener('close', () => dlg.remove());
   document.body.append(dlg);
-  if (!sinVendedor) alternar(); else { detalle.hidden = true; }
+  alternar();
   dlg.showModal();
 }
 

@@ -104,6 +104,10 @@ La página se pensó para muy poco tráfico, así que las solicitudes no llevan 
 - La función se despliega desde `supabase/functions/solicitar-boleto` (`supabase functions deploy solicitar-boleto --no-verify-jwt`). Si usas otro dominio para la web, agrégalo a `ORIGENES_PERMITIDOS` en `index.ts`.
 - El secreto `TURNSTILE_SECRET_KEY` de Supabase ya no se usa: puedes borrarlo.
 
+## El administrador puede editar cualquier boleto
+
+En el formulario **Editar**, el administrador elige el **vendedor** de cualquier boleto (o «Sin vendedor») y su estado: Disponible, En revisión, Vendido o No asignado. Un boleto sin vendedor puede quedar **Vendido y pagado**, y después asignarse a un vendedor aunque el número esté fuera de su rango; el formulario avisa de ello. Un boleto Disponible siempre necesita vendedor. Los vendedores no ven ese campo y solo editan sus boletos. Requiere aplicar `supabase/005_admin_asigna_vendedor.sql` (ya aplicada en el proyecto «Rifa»).
+
 ## Panel de boletos en celular
 
 En pantallas de hasta 640 px la pestaña **Boletos** muestra tarjetas en lugar de tabla (una por fila). Cada tarjeta enseña el número y el estado (color del borde y etiqueta). Al tocarla se despliega, sin recargar, con número, vendedor, comprador y, si existen, teléfono y pago; solo entonces aparece **Editar**, que abre el mismo formulario y la misma confirmación que en escritorio. Solo hay una tarjeta abierta a la vez. Los filtros, el buscador y «Limpiar filtros» funcionan igual. La pestaña **Solicitudes** también: al desplegar una solicitud aparecen sus datos y los botones **Confirmar y cerrar venta** y **Rechazar**. La pestaña **Vendedores** (solo administrador) usa el mismo patrón: al desplegar una tarjeta aparecen sus datos y los botones **Editar** y **Borrar**. En pantallas más grandes sigue la tabla de siempre.
