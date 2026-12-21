@@ -106,7 +106,7 @@ La página se pensó para muy poco tráfico, así que las solicitudes no llevan 
 
 ## Panel de boletos en celular
 
-En pantallas de hasta 640 px la pestaña **Boletos** muestra tarjetas en lugar de tabla (una por fila). Cada tarjeta enseña el número y el estado (color del borde y etiqueta). Al tocarla se despliega, sin recargar, con número, vendedor, comprador y, si existen, teléfono y pago; solo entonces aparece **Editar**, que abre el mismo formulario y la misma confirmación que en escritorio. Solo hay una tarjeta abierta a la vez. Los filtros, el buscador y «Limpiar filtros» funcionan igual. La pestaña **Vendedores** (solo administrador) usa el mismo patrón: al desplegar una tarjeta aparecen sus datos y los botones **Editar** y **Borrar**. En pantallas más grandes sigue la tabla de siempre.
+En pantallas de hasta 640 px la pestaña **Boletos** muestra tarjetas en lugar de tabla (una por fila). Cada tarjeta enseña el número y el estado (color del borde y etiqueta). Al tocarla se despliega, sin recargar, con número, vendedor, comprador y, si existen, teléfono y pago; solo entonces aparece **Editar**, que abre el mismo formulario y la misma confirmación que en escritorio. Solo hay una tarjeta abierta a la vez. Los filtros, el buscador y «Limpiar filtros» funcionan igual. La pestaña **Solicitudes** también: al desplegar una solicitud aparecen sus datos y los botones **Confirmar y cerrar venta** y **Rechazar**. La pestaña **Vendedores** (solo administrador) usa el mismo patrón: al desplegar una tarjeta aparecen sus datos y los botones **Editar** y **Borrar**. En pantallas más grandes sigue la tabla de siempre.
 
 ## Publicar en GitHub Pages
 

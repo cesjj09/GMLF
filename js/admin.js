@@ -9,6 +9,7 @@ const S = {
   usuario: null,        // { nombre, correo }
   boletos: [], vendedores: [], tab: 'solicitudes',
   abierto: null,
+  abiertoS: null,       // id de la solicitud desplegada (solo celular)
   abiertoV: null,       // id del vendedor cuya tarjeta está desplegada (solo celular)        // id del boleto cuya tarjeta está desplegada (solo celular)
   restaurarY: null,     // posición de scroll a recuperar tras repintar la lista
   f: { desde: '', hasta: '', vendedor: '', estado: '', pago: '', texto: '' },
@@ -159,11 +160,38 @@ function vistaSolicitudes() {
   return h('div', {},
     h('p', { class: 'contador' }, `${lista.length} ${lista.length === 1 ? 'solicitud espera' : 'solicitudes esperan'} tu revisión. Contacta al cliente, cobra y luego confirma la venta.`,
       lista.some((t) => t.vendedor_id == null) ? ' Las marcadas «Sin vendedor» son de números aún no asignados: solo el administrador puede aprobarlas.' : ''),
-    h('div', { class: 'tabla-caja' }, h('table', {},
-      h('thead', {}, h('tr', {}, ['Boleto', 'Vendedor', 'Cliente', 'Teléfono', ''].map((x) => h('th', { scope: 'col' }, x)))),
-      h('tbody', {}, filas))),
+    esCelular.matches
+      ? h('ul', { class: 'tarjetas' }, lista.map((t) => tarjetaSolicitud(t)))
+      : h('div', { class: 'tabla-caja' }, h('table', {},
+          h('thead', {}, h('tr', {}, ['Boleto', 'Vendedor', 'Cliente', 'Teléfono', ''].map((x) => h('th', { scope: 'col' }, x)))),
+          h('tbody', {}, filas))),
     h('p', { class: 'pie-tabla' }, 'Se actualiza sola cada 30 segundos.'),
   );
+}
+
+// Tarjeta de solicitud (celular): mismo patrón que Boletos y Vendedores
+function tarjetaSolicitud(t) {
+  const v = vendedorDe(t.vendedor_id);
+  const abierta = S.abiertoS === t.id;
+  const idDetalle = `ts-detalle-${t.id}`;
+  const fila = (clave, valor) => h('div', { class: 'tb-fila' }, h('dt', {}, clave), h('dd', {}, valor));
+  const cabecera = h('button', { class: 'tb-cab', type: 'button', 'aria-expanded': String(abierta), 'aria-controls': idDetalle },
+    h('span', { class: 'tb-num' }, t.nombre),
+    v ? h('span', { class: 'estado-chip estado-En-revision' }, v.abreviatura) : h('span', { class: 'estado-chip estado-No-asignado' }, 'Sin vendedor'),
+    h('span', { class: 'tb-flecha', 'aria-hidden': 'true' }));
+  const cuerpo = h('div', { class: 'tb-cuerpo' },
+    h('dl', { class: 'tb-info' },
+      fila('Boleto', t.nombre),
+      fila('Vendedor', v ? `${v.vendedor} (${v.abreviatura})` : 'Sin vendedor'),
+      fila('Cliente', t.cliente || '—'),
+      fila('Teléfono', t.numero_cliente ? h('a', { class: 'tel', href: `tel:${soloDigitos(t.numero_cliente)}` }, t.numero_cliente) : '—')),
+    h('button', { class: 'btn btn-red tb-editar', type: 'button', onclick: () => confirmarVenta(t) }, 'Confirmar y cerrar venta'),
+    h('button', { class: 'btn btn-danger tb-editar', type: 'button', onclick: () => rechazarSolicitud(t) }, 'Rechazar'));
+  const detalle = h('div', { class: 'tb-detalle', id: idDetalle, role: 'region', 'aria-label': `Solicitud del boleto ${t.nombre}` },
+    h('div', { class: 'tb-clip' }, cuerpo));
+  const tarjeta = h('li', { class: `tb${abierta ? ' abierta' : ''}`, dataset: { estado: 'En revisión', n: t.nombre } }, cabecera, detalle);
+  cabecera.addEventListener('click', () => alternarTarjeta(t.id, tarjeta, 'abiertoS'));
+  return tarjeta;
 }
 
 // Cambia el estado solo si el boleto sigue "En revisión" (evita pisar a otra persona que lo revisó antes)
@@ -254,7 +282,7 @@ const esCelular = window.matchMedia('(max-width: 640px)');
 esCelular.addEventListener('change', () => {
   if (!S.rol) return;
   if (S.tab === 'boletos') repintarTabla();
-  else if (S.tab === 'vendedores') pintarPanel();
+  else if (S.tab === 'vendedores' || S.tab === 'solicitudes') pintarPanel();
 });
 
 function restaurarScroll() {
