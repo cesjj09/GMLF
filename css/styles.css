@@ -329,6 +329,10 @@ td a.tel { color: var(--blue-link); font-weight: 600; }
 .tb-fila dt { color: var(--muted); font-size: .9rem; flex: none; }
 .tb-fila dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
 .tb-editar { width: 100%; min-height: 44px; margin-top: .9rem; }
+.tb-vend { --estado: var(--red-btn); }
+.tb-nombre { font-family: var(--f-display); font-weight: 800; font-size: 1.45rem; line-height: 1.1; min-width: 0; overflow-wrap: anywhere; }
+.tb-botones { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.tb-botones .tb-editar { margin-top: .9rem; }
 
 @media (max-width: 640px) {
   .filtros-admin { grid-template-columns: repeat(2, 1fr); }

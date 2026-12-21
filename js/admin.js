@@ -8,7 +8,8 @@ const S = {
   rol: null,            // 'admin' | 'vendedor'
   usuario: null,        // { nombre, correo }
   boletos: [], vendedores: [], tab: 'solicitudes',
-  abierto: null,        // id del boleto cuya tarjeta está desplegada (solo celular)
+  abierto: null,
+  abiertoV: null,       // id del vendedor cuya tarjeta está desplegada (solo celular)        // id del boleto cuya tarjeta está desplegada (solo celular)
   restaurarY: null,     // posición de scroll a recuperar tras repintar la lista
   f: { desde: '', hasta: '', vendedor: '', estado: '', pago: '', texto: '' },
 };
@@ -250,7 +251,11 @@ function vistaBoletos() {
 
 /* ───────────── Boletos en celular: tarjetas desplegables ───────────── */
 const esCelular = window.matchMedia('(max-width: 640px)');
-esCelular.addEventListener('change', () => { if (S.rol && S.tab === 'boletos') repintarTabla(); });
+esCelular.addEventListener('change', () => {
+  if (!S.rol) return;
+  if (S.tab === 'boletos') repintarTabla();
+  else if (S.tab === 'vendedores') pintarPanel();
+});
 
 function restaurarScroll() {
   if (S.restaurarY == null) return;
@@ -288,13 +293,13 @@ function tarjetaBoleto(t) {
 }
 
 // Una sola tarjeta abierta a la vez: al abrir otra, la anterior se cierra
-function alternarTarjeta(id, tarjeta) {
-  const abrir = S.abierto !== id;
+function alternarTarjeta(id, tarjeta, clave = 'abierto') {
+  const abrir = S[clave] !== id;
   tarjeta.parentElement.querySelectorAll('.tb.abierta').forEach((c) => {
     c.classList.remove('abierta');
     c.querySelector('.tb-cab').setAttribute('aria-expanded', 'false');
   });
-  S.abierto = abrir ? id : null;
+  S[clave] = abrir ? id : null;
   if (!abrir) return;
   tarjeta.classList.add('abierta');
   tarjeta.querySelector('.tb-cab').setAttribute('aria-expanded', 'true');
@@ -437,16 +442,52 @@ function vistaVendedores() {
     );
   });
   const libres = S.boletos.filter((t) => t.vendedor_id == null).length;
+  const lista = esCelular.matches
+    ? h('ul', { class: 'tarjetas' }, S.vendedores.map((v) => tarjetaVendedor(v)))
+    : h('div', { class: 'tabla-caja' }, h('table', {},
+        h('thead', {}, h('tr', {}, ['Vendedor', 'Abreviatura', 'Rango', 'Asignados', 'Ventas', 'Teléfono', 'Correo de acceso', ''].map((x) => h('th', { scope: 'col' }, x)))),
+        h('tbody', {}, filas)));
   return h('div', {},
     h('div', { class: 'panel-cab' },
       h('p', { class: 'contador', style: 'margin:0' }, `${S.vendedores.length} vendedores. Quedan ${libres} boletos sin asignar.`),
       h('button', { class: 'btn btn-red', type: 'button', onclick: () => editarVendedor(null) }, 'Nuevo vendedor')),
     S.vendedores.length
-      ? h('div', { class: 'tabla-caja' }, h('table', {},
-          h('thead', {}, h('tr', {}, ['Vendedor', 'Abreviatura', 'Rango', 'Asignados', 'Ventas', 'Teléfono', 'Correo de acceso', ''].map((x) => h('th', { scope: 'col' }, x)))),
-          h('tbody', {}, filas)))
+      ? lista
       : h('div', { class: 'vacio' }, 'Aún no hay vendedores. Crea el primero con «Nuevo vendedor».'),
   );
+}
+
+// Tarjeta de vendedor (celular): mismo patrón que las de boletos
+function tarjetaVendedor(v) {
+  const suyos = S.boletos.filter((t) => t.vendedor_id === v.id);
+  const vendidos = suyos.filter((t) => t.disponibilidad === 'Vendido').length;
+  const enRevision = suyos.filter((t) => t.disponibilidad === 'En revisión').length;
+  const abierta = S.abiertoV === v.id;
+  const idDetalle = `tv-detalle-${v.id}`;
+  const fila = (clave, valor) => h('div', { class: 'tb-fila' }, h('dt', {}, clave), h('dd', {}, valor));
+
+  const cabecera = h('button', { class: 'tb-cab', type: 'button', 'aria-expanded': String(abierta), 'aria-controls': idDetalle },
+    h('span', { class: 'tb-nombre' }, v.vendedor),
+    h('span', { class: 'estado-chip estado-Vendido' }, v.abreviatura),
+    h('span', { class: 'tb-flecha', 'aria-hidden': 'true' }));
+
+  const cuerpo = h('div', { class: 'tb-cuerpo' },
+    h('dl', { class: 'tb-info' },
+      fila('Abreviatura', v.abreviatura),
+      fila('Rango', `${v.rango_inicio} al ${v.rango_fin}`),
+      fila('Asignados', `${suyos.length} boletos`),
+      fila('Ventas', `${vendidos} vendidos, ${enRevision} en revisión`),
+      fila('Teléfono', v.numero_vendedor || '—'),
+      fila('Correo de acceso', v.correo || 'Sin acceso')),
+    h('div', { class: 'tb-botones' },
+      h('button', { class: 'btn btn-red tb-editar', type: 'button', onclick: () => editarVendedor(v) }, 'Editar'),
+      h('button', { class: 'btn btn-danger tb-editar', type: 'button', onclick: () => borrarVendedor(v, vendidos + enRevision) }, 'Borrar')));
+
+  const detalle = h('div', { class: 'tb-detalle', id: idDetalle, role: 'region', 'aria-label': `Detalle de ${v.vendedor}` },
+    h('div', { class: 'tb-clip' }, cuerpo));
+  const tarjeta = h('li', { class: `tb tb-vend${abierta ? ' abierta' : ''}`, dataset: { v: v.id } }, cabecera, detalle);
+  cabecera.addEventListener('click', () => alternarTarjeta(v.id, tarjeta, 'abiertoV'));
+  return tarjeta;
 }
 
 function mensajeDeError(error) {
